@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { setGloss } from '../../toolkit/src/edit/names.js'
 import { data as makeData, entry, mention, small } from '../../toolkit/test/fixtures/data.js'
-import { PER_ENTRY, possibleLinks, pullRequest, report } from '../5-report/report.js'
+import { PER_ENTRY, possibleLinks, pullRequest, report } from '../6-report/report.js'
 import { nextEpisode } from '../lib/next-episode.js'
 import { EPISODE, ID } from './project.js'
 
@@ -67,11 +67,18 @@ describe('report and pull request', () => {
     glosses: [],
     retro: 'The roles of cities were hard to call.',
   }
+  const refs = {
+    judge: { model: 'claude-haiku-5-5', calls: 1, cost_usd: 0.01 },
+    entries: [
+      { slug: 'london', term: 'London', refs: { wiktionary: { url: 'https://en.wiktionary.org/wiki/London#English', why: 'page "London"' }, wikipedia: { url: 'https://en.wikipedia.org/wiki/London', why: 'article "London"; judge: "London", the capital' }, etymonline: { url: null, why: 'no page "London"' } } },
+      { slug: 'paris', term: 'Paris', refs: { wiktionary: { url: null, why: 'no page' }, wikipedia: { url: null, why: 'no article' }, etymonline: { url: null, why: 'no page' } } },
+    ],
+  }
 
   test('has every section', () => {
     const { before, after } = change(small().entries)
-    const text = report({ record, before, after, verify: 'Passed: 2 mentions.\nmore' })
-    for (const heading of ['# Words for towns', '## Summary', '## Warnings (1)', '## Complaints (1)', '## Retrospective', '## Possible links to the new entries']) {
+    const text = report({ record, refs, before, after, verify: 'Passed: 2 mentions.\nmore' })
+    for (const heading of ['# Words for towns', '## Summary', '## Warnings (1)', '## Complaints (1)', '## Retrospective', '## Reference links', '## Possible links to the new entries']) {
       assert.ok(text.includes(`\n${heading}\n`) || text.startsWith(`${heading}\n`), heading)
     }
     assert.match(text, /2 mentions \(2 subject, 0 aside, 0 mention\), 0 low-confidence; 2 new entries\./)
@@ -82,9 +89,17 @@ describe('report and pull request', () => {
     assert.match(text, /## Possible links to the new entries\n\n.*\n\nNone found\.\n/)
   })
 
+  test('lists the reference links, marking the ones the judge chose', () => {
+    const { before, after } = change(small().entries)
+    const text = report({ record, refs, before, after, verify: 'Passed.' })
+    assert.match(text, /- Reference links: Wiktionary 1, Wikipedia 1, Etymonline 0 \(of 2 entries looked up\)\./)
+    assert.match(text, /\| London \(`london`\) \| \[London, English\]\(https:\/\/en\.wiktionary\.org\/wiki\/London#English\) \| \[London\]\(https:\/\/en\.wikipedia\.org\/wiki\/London\) \*judge\* \| — \|/)
+    assert.match(text, /\| Paris \(`paris`\) \| — \| — \| — \|/)
+  })
+
   test('lists the possible links of each new entry', () => {
     const { before, after } = change([...small().entries, entry('Thames', { category: 'name' }, mention('ep-a', 10, 'The river of [[see:London]].'))])
-    const text = report({ record, before, after, verify: 'Passed.' })
+    const text = report({ record, refs, before, after, verify: 'Passed.' })
     assert.match(text, /### London \(`london`\)\n\nLinks that now lead here \(1\):\n\n- \*\*Thames\*\* in \*Episode A\* \(00:00:10\): The river of \[\[see:London\]\]\.\n/)
   })
 
@@ -92,7 +107,7 @@ describe('report and pull request', () => {
     const { after } = change(small().entries)
     assert.equal(
       pullRequest({ record: { ...record, glosses: [{ from: 'a', to: 'a-b' }] }, after }),
-      `Episode: Words for towns\n\nAdds "Words for towns" (2026-04-01): 2 mentions, 2 new entries, 1 gloss added; 1 warning, 1 complaint.\n\nReport: ingest/runs/${ID}/5-report.md`,
+      `Episode: Words for towns\n\nAdds "Words for towns" (2026-04-01): 2 mentions, 2 new entries, 1 gloss added; 1 warning, 1 complaint.\n\nReport: ingest/runs/${ID}/6-report.md`,
     )
   })
 })

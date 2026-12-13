@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` in the tests: starts the MCP server named in --mcp-config, as claude
 // does, makes the tool calls a script lists, and prints stream-json events like claude's.
+// Called with --json-schema (the refs judge), it instead answers every entry and source of its
+// input with pick `judge.pick` (default 1) and prints one json result, as claude does.
 //
 // $MOCK_SCRIPT is a JSON file, all keys optional:
 //   { "calls": [{ "tool": "submit", "args": {...} }],  tool calls, in order
 //     "tools": ["Bash"],                                 extra tools to claim in the init event
 //     "result": { "is_error": true, ... },               fields of the result event
-//     "exit": 1, "stderr": "text", "hang": true }        exit code, error output, never end
+//     "exit": 1, "stderr": "text", "hang": true,         exit code, error output, never end
+//     "judge": { "pick": 0 } }                           the judge's answer to every check
 // $MOCK_LOG gets { args, stdin, calls: [{ tool, args, result }] }.
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -20,6 +23,20 @@ const log = { args, stdin, calls: [] }
 const save = () => process.env.MOCK_LOG && writeFileSync(process.env.MOCK_LOG, JSON.stringify(log, null, 1))
 const emit = (event) => process.stdout.write(JSON.stringify(event) + '\n')
 save()
+
+if (args.includes('--json-schema')) {
+  const answers = []
+  let entry = 0
+  for (const line of stdin.split('\n')) {
+    const e = line.match(/^Entry (\d+):/)
+    if (e) entry = Number(e[1])
+    const s = line.match(/^  (\w+):$/)
+    if (s) answers.push({ entry, source: s[1], pick: script.judge?.pick ?? 1, reason: 'mock' })
+  }
+  if (script.stderr) process.stderr.write(script.stderr + '\n')
+  if (!script.exit) process.stdout.write(JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.01, structured_output: { answers }, ...script.result }) + '\n')
+  process.exit(script.exit ?? 0)
+}
 
 const config = JSON.parse(readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'))
 const [name, server] = Object.entries(config.mcpServers)[0]

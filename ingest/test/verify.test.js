@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { setGloss } from '../../toolkit/src/edit/names.js'
 import { entry, mention, small } from '../../toolkit/test/fixtures/data.js'
-import { checkChange } from '../4-verify/verify.js'
+import { checkChange } from '../5-verify/verify.js'
 import { EPISODE, ID } from './project.js'
 
 const DATA_FILES = ['data/entries.json', 'data/episodes.json']
@@ -58,7 +58,7 @@ describe('rejected changes', () => {
     files: [
       ['another data file', (d) => d, { changed: [...DATA_FILES, 'data/silenced.json'] }],
       ['a file outside data/', (d) => d, { changed: [...DATA_FILES, 'README.md'] }],
-      ["another run's folder", (d) => d, { changed: [...DATA_FILES, 'ingest/runs/otherEpisode/5-report.md'] }],
+      ["another run's folder", (d) => d, { changed: [...DATA_FILES, 'ingest/runs/otherEpisode/6-report.md'] }],
     ],
     episodes: [
       ['the episode missing', (d) => ({ ...d, episodes: d.episodes.filter((ep) => ep.id !== ID) })],

@@ -20,8 +20,12 @@ async function paced(url) {
   return fetch(url, { headers: { 'user-agent': USER_AGENT } })
 }
 
+// REFS_OFFLINE=1 (for the pipeline's tests): no requests; every page is missing.
+const OFFLINE = Boolean(process.env.REFS_OFFLINE)
+
 /** The response to a GET of `url`, after retries; throws if it still fails. */
 export async function get(url) {
+  if (OFFLINE) return new Response(url.includes('api.php') ? '{"batchcomplete":true,"query":{}}' : '', { status: 200 })
   for (let attempt = 1; ; attempt++) {
     let failure, pause
     try {

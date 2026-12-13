@@ -1,11 +1,14 @@
-// The reference sources. Each is a module of its own:
+// The reference sources, one module each:
 //
-//   { id, name, async resolve(entries, ctx) }
+//   { id, async resolve(entries, ctx) }
 //
-// `resolve` returns a Map from the slug of every entry it is given to { url, why }: `url` the
-// page's address, or null when the source has no page for the entry; `why` says how that was
-// decided, for review. `ctx` holds { getJson, getText, cacheDir } (refs/http.js). Adding a
-// source is adding its module here.
+// `id` is the source's id in toolkit/src/model/refs.js, which also has its name and site.
+// `resolve` returns a Map from the slug of every entry it is given to { url, why, check? }:
+// `url` is the page's address, or null when the source has no page for the entry; `why` says
+// how that was decided, for review; `check`, when the source can't tell by itself, is
+// { options: [{ label, url }] }: the pages that may be the entry's, described for the judge
+// (../judge.js), which keeps one of them or none. `ctx` holds { getJson, getText, cacheDir }
+// (../http.js). Adding a source is adding its module here and its id to the toolkit.
 
 import etymonline from './etymonline.js'
 import wikipedia from './wikipedia.js'

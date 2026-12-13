@@ -1,4 +1,4 @@
-// The run's record, runs/<id>/3-record.json: what step 3 did, read by steps 4 and 5. run.js
+// The run's record, runs/<id>/3-record.json: what step 3 did, read by steps 4 to 6. run.js
 // creates it, the MCP server adds the agent's work as it goes, and run.js adds the outcome.
 
 import { readFileSync } from 'node:fs'
