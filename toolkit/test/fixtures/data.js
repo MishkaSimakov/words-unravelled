@@ -1,5 +1,6 @@
 // A small, error-free dataset for tests, and builders for more. Every call returns fresh objects.
 
+import { REF_IDS } from '../../src/model/refs.js'
 import { ENTRY_KEYS, ordered } from '../../src/model/schema.js'
 import { entrySlug } from '../../src/model/slugs.js'
 
@@ -12,9 +13,15 @@ export const EPISODES = () => [
 /** A mention. */
 export const mention = (episode_id, t, note, role = 'subject', confidence = 'high') => ({ episode_id, t, role, note, confidence })
 
-/** An entry with its slug derived from term and gloss; English words unless `fields` say otherwise. */
+/** Reference links of an entry looked up in every source and found in none. */
+export const noRefs = () => Object.fromEntries(REF_IDS.map((id) => [id, null]))
+
+/**
+ * An entry with its slug derived from term and gloss; an English word, looked up in every
+ * reference source and found in none, unless `fields` say otherwise.
+ */
 export const entry = (term, fields = {}, ...mentions) =>
-  ordered(ENTRY_KEYS, { slug: entrySlug(term, fields.gloss), term, language: 'English', category: 'word', ...fields, mentions })
+  ordered(ENTRY_KEYS, { slug: entrySlug(term, fields.gloss), term, language: 'English', category: 'word', refs: noRefs(), ...fields, mentions })
 
 /** Data from entries, sorted by slug as the data files are. */
 export const data = (entries, episodes = EPISODES()) => ({
