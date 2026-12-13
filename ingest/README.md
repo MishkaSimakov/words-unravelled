@@ -186,6 +186,37 @@ as `4-verify.diff` in the failed run's folder.
    mean this sense), and notes of other episodes that name it in plain text (not for language
    names, which notes don't link). At most 10 of each, with the totals.
 
+## Reference links
+
+`refs/run.js` finds each entry's pages on Wiktionary, Wikipedia and Etymonline, and writes them,
+with how each was decided, to `refs/out/refs.json` (not in git) for review. It doesn't change
+`data/` yet, and uses no Claude usage, only public pages and APIs.
+
+```sh
+node ingest/refs/run.js                          # every entry, every source (a few minutes)
+node ingest/refs/run.js --source wikipedia --slug corpus --slug humble-pie
+node ingest/refs/run.js --sample 300 --out /tmp/refs.json   # the same 300 entries every time
+```
+
+Each source is a module in `refs/sources/` with the same interface (`sources/index.js`), so a
+source can be added or changed without touching the others. For every entry it answers a page's
+address or none, and a reason:
+
+- **Wiktionary**: the page of the term, or of the original form for a foreign entry, that has a
+  section for the entry's language (or *Translingual*), linked at that section. Sections come
+  from the page's categories (`<Language> lemmas`, `<Language> non-lemma forms`).
+- **Wikipedia**: the article about exactly the thing the entry is. Names and `about-language`
+  entries take the article of their title, also through a redirect; expressions only without a
+  redirect; words and word parts only an article about the word itself, as its short
+  description says. Never a disambiguation page.
+- **Etymonline**: the page of an English entry's term (or a name's, without a language). Its
+  pages refuse scripts and automated browsers (a Cloudflare check), so the pages come from its
+  sitemap, downloaded at most once a week into `refs/cache/`.
+
+Wikimedia limits clients to 10 requests a minute unless their User-Agent gives a contact, and
+200 with one; `refs/http.js` sends the repository's address (override with `REFS_USER_AGENT`)
+and keeps to about 170 a minute.
+
 ## Reviewing an episode
 
 1. Check out `episode/<id>` and read `runs/<id>/5-report.md` (and the log if something looks
@@ -231,6 +262,7 @@ download simply ends the run, and the next run tries again.
   and makes scripted tool calls): a whole run, the sandbox flags, every failure of step 3 (each
   must leave the working tree as it was), the verifier rejecting a change, and leftovers;
 - `report.test.js`: the report, the pull request's text and how the next episode is chosen;
+- `refs.test.js`: the reference sources against a fake MediaWiki API and sitemap;
 - `sandbox.test.js`: the real `claude` CLI against a fake API (skipped without `claude`).
 
 ## Extras

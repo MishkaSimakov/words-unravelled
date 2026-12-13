@@ -24,3 +24,7 @@ ingest/node_modules/
 
 # Left behind if a save is interrupted (toolkit/src/io/files.js)
 data/*.tmp
+
+# Reference lookups (ingest/refs/run.js): their output for review, and the downloaded Etymonline sitemap
+ingest/refs/out/
+ingest/refs/cache/
