@@ -168,44 +168,59 @@ and they are corrected by hand on the entry page (see "Reviewing an episode").
 node ingest/4-refs/refs.js <id>              # step 4: this episode's entries not looked up yet
 node ingest/4-refs/refs.js --missing         # every entry, in the sources it isn't looked up in
 node ingest/4-refs/refs.js --slug S [--slug S]   # these entries again, replacing their links
-# options: --source ID (only these sources), --no-judge, --model M, --review FILE
+node ingest/4-refs/refs.js --all             # every entry again, replacing its links
+# options: --source ID (only these sources), --model M, --review FILE
 ```
 
 It only fills sources an entry hasn't been looked up in, so links set by hand stay (except with
-`--slug`). Step 4 writes every decision and its reason to `runs/<id>/4-refs.json`, with the
-judge's cost; `--review FILE` writes the same for the other modes. Step 4 fails, and undoes the
-run, if a lookup fails or the judge can't decide a link after one retry.
+`--slug` and `--all`). Step 4 writes every decision and its reason (how the page was found, and
+both of the judge's answers) to `runs/<id>/4-refs.json`, with the model's calls and cost;
+`--review FILE` writes the same for the other modes. Step 4 fails, and undoes the run, if a lookup
+fails or a model call still fails after one retry.
 
-Each source is a module in `4-refs/sources/` with the same interface (`sources/index.js`), so a
-source can be added or changed without touching the others. For every entry it answers a page's
-address or none, and a reason; for a link it can't be sure of, it gives the judge the candidate
-pages instead.
+A model decides every link; simple rules only find the candidates. For the entries asked for:
 
-- **Wiktionary**: the page of the term, or of the original form for a foreign entry, that has a
-  section for the entry's language, linked at that section. Sections come from the page's
-  categories (`<Language> lemmas`, `<Language> non-lemma forms`); *Translingual* counts only for
-  scientific names. Variants are tried (without macrons for Old English and Latin, with
-  "one's", joined or hyphenated, without a leading article except for names); a Japanese
-  romanization leads to its kana page.
-- **Wikipedia**: names only: the article of the name (with its gloss first), also through a
-  redirect; a disambiguation page gives its articles to choose from. Words and expressions get
-  `null`: their articles are too often about the thing, not the word.
-- **Etymonline**: English entries only (and names without a language). Its pages refuse scripts
-  and automated browsers (a Cloudflare check), so the pages come from its sitemap, downloaded at
-  most once a week into `4-refs/cache/`. A word also matches in another case, without accents,
-  hyphenated, spaced or joined, or by its base form (eavesdropping -> eavesdrop); a name only
-  exactly.
+1. **Propose** (`4-refs/propose.js`, prompt `propose.md`): one call per 20 entries proposes up
+   to 3 titles per entry where its pages likely are, besides the spellings the sources try
+   anyway: a Wiktionary title in the language's own script (sushi -> すし), the lemma, an idiom's
+   dictionary form, a word part's hyphenated form; for names, Wikipedia titles with their
+   qualifier ("Thomas Young (scientist)").
+2. **Candidates**: each source is a module in `4-refs/sources/` with the same interface
+   (`sources/index.js`), so a source can be added or changed without touching the others. It
+   looks up its own titles and the proposed ones, and describes what it found for the judge.
+   - **Wiktionary**, every entry: the pages of the term and the original form, also in another
+     case, without accents or marks (wīf -> wif), hyphenated, spaced or joined, without
+     punctuation or a leading article, with "one's", by a guessed lemma (English words), and of
+     the proposed titles, also through redirects. Every language section of a page is a
+     candidate (`page#Language`); the judge reads the parts of speech, senses and first
+     etymology line of the sections in the entry's language (and English, Translingual, and
+     languages the notes name), the others by name. Pages are read 50 a request, their wikitext
+     parsed in `4-refs/wikitext.js`.
+   - **Wikipedia**, names only: the articles of the term, of the term with its gloss
+     ("Phoenix (city)"), of the original form, without "The", and of the proposed titles; a
+     disambiguation page (also "X (disambiguation)") gives its links instead. The judge reads
+     each article's description and opening. Words and expressions get `null`: their articles
+     are too often about the thing, not the word.
+   - **Etymonline**, English entries only (and names without a language). Its pages refuse
+     scripts and automated browsers (a Cloudflare check), so the candidates come from its
+     sitemap, downloaded at most once a week into `4-refs/cache/`: the words that match the term
+     in any case and without accents, hyphenated, spaced or joined, and for words without a
+     leading article or by a guessed lemma (eavesdropping -> eavesdrop). The judge reads only
+     the headword.
+3. **Judge** (`4-refs/judge.js`, prompt `judge.md`): one call per 8 entries with candidates, 4
+   calls at once, picks one candidate per source or none, from the entry's fields and notes.
+   It asks twice, with the entries and the candidates in different orders, and keeps a link only
+   when both answers pick the same page. A source without candidates gets `null` without a
+   call.
 
-**The judge** (`4-refs/judge.js`, prompt `judge.md`) decides every name's link (a name's page is
-often about something else of the same name: Cairo the city, for Cairo the typeface) and picks
-from disambiguation pages. It is `claude -p` with `claude-haiku-5-5`, no tools, no MCP servers
-and structured output, 25 entries a call: it reads each entry's notes and the candidates'
-descriptions, and keeps one page or none. It costs real Claude usage: about a cent an episode,
-and a couple of dollars for all the entries.
+Both models are `claude -p` with `claude-haiku-5-5`, no tools, no MCP servers and structured
+output (`4-refs/claude.js`). They cost real Claude usage: a few cents an episode, and about
+$10 (and three hours) for all 10,000 entries. On 360 hand-labelled entries (120 kept out of the tuning), the held-out ones got no
+wrong link and missed 8 pages that exist; the tuning ones got 3 wrong links and 18 misses.
 
 Wikimedia limits clients to 10 requests a minute unless their User-Agent gives a contact, and
 200 with one; `4-refs/http.js` sends the repository's address (override with `REFS_USER_AGENT`)
-and keeps to about 170 a minute.
+and keeps to 150 a minute.
 
 ## 5. Verify
 
@@ -238,8 +253,8 @@ as `5-verify.diff` in the failed run's folder.
 3. **complaints**: what the agent reported about existing entries;
 4. the agent's **retrospective**: what was hard, and what could be better in the prompt, the
    tools, the categories or the data;
-5. **reference links**: a table of the new entries' pages from step 4, with the ones the judge
-   chose marked, to check on the entry pages;
+5. **reference links**: a table of the new entries' pages from step 4, with the model's calls
+   and cost, to check on the entry pages;
 6. **possible links to the new entries**, found by the toolkit, not the agent: for each new
    entry, links in other episodes' notes that led nowhere before and now lead to it (check they
    mean this sense), and notes of other episodes that name it in plain text (not for language
@@ -288,11 +303,12 @@ download simply ends the run, and the next run tries again.
 - `verify.test.js`: changes the verifier must allow, and for every rule a change that breaks it;
 - `pipeline.test.js`: `new-episode.sh` and steps 3 to 6 on a temporary copy of the project
   (`test/project.js`) with a mock `claude` (`test/mocks/claude.js`, which starts the MCP server
-  and makes scripted tool calls, or answers the judge): a whole run, the sandbox flags, every failure of step 3 (each
+  and makes scripted tool calls, or answers step 4's proposer and judge): a whole run, the sandbox flags, every failure of step 3 (each
   must leave the working tree as it was), the verifier rejecting a change, and leftovers;
 - `report.test.js`: the report, the pull request's text and how the next episode is chosen;
-- `refs.test.js`: the reference sources against a fake MediaWiki API and sitemap, the judge with
-  a fake model, and how links are written into the entries;
+- `refs.test.js`: the reference sources against a fake MediaWiki API and sitemap, the proposer
+  and the judge (both answers must agree) with a fake model, the whole lookup, and how links are
+  written into the entries;
 - `sandbox.test.js`: the real `claude` CLI against a fake API (skipped without `claude`).
 
 ## Extras

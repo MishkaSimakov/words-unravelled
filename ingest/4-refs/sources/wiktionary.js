@@ -1,22 +1,18 @@
-// Wiktionary: the page of the entry's term (or original form) that has a section for the entry's
-// language, linked at that section. A page without that section is about another language's
-// word of the same spelling, so it doesn't count.
-//
-// Which sections a page has comes from its categories: every language section puts the page in
-// "<Language> lemmas" or "<Language> non-lemma forms". The Translingual section counts only for
-// scientific names ("Translingual proper nouns", Balaenoptera musculus), not for symbols and codes
-// (fat, the ISO code of Fanti). A Japanese romanization (sushi) is a stub that points to the kana
-// spelling; the link goes there.
-//
-// A name's page is often about something else of the same name (Cairo the city, for Cairo the
-// typeface), so name links are left for the judge (../judge.js), with the page's definitions.
+// Wiktionary: every entry. A candidate is a language section of a page (page#Language), found
+// under the term, the original form, their spellings without accents or marks, in another case,
+// hyphenated, spaced or joined, without punctuation or a leading article, with "one's", by a
+// guessed lemma (English words), or under a title the proposer gave. The judge reads, for the
+// sections in a language that can fit the entry, their parts of speech, senses and first
+// etymology line; other sections only by name.
 
 import { lookupTitles, pageUrl } from '../mediawiki.js'
-import { asTitle, withoutAccents, withoutMacrons } from '../terms.js'
+import { aboutOf, asTitle, cut, isEnglish, isName, spacings, stems, withOnes, withoutAccents, withoutArticle, withoutMarks, words } from '../terms.js'
+import { parsePage } from '../wikitext.js'
 
 const API = 'https://en.wiktionary.org/w/api.php'
-const REST = 'https://en.wiktionary.org/api/rest_v1/page/definition/'
 const WIKI = 'https://en.wiktionary.org/wiki/'
+// Entries looked up together: their pages are parsed, and their wikitext dropped, before the next.
+const CHUNK = 500
 
 // Wiktionary's names for the languages it names differently from the data, or splits.
 const LANGUAGES = {
@@ -26,121 +22,122 @@ const LANGUAGES = {
   'Anglo-French': ['Anglo-Norman'],
   Chinese: ['Chinese', 'Mandarin'],
   Cantonese: ['Cantonese', 'Chinese'],
-  Celtic: [],
 }
-// Languages whose Wiktionary titles leave out the macrons that the data may write (wīf -> wif).
-const NO_MACRONS = ['Latin', 'Old English', 'Middle English', 'Old Norse', 'Old High German', 'Gothic']
 
-const TRANSLINGUAL = 'Translingual'
-
-/** The sections that count for an entry, in order of preference. */
-export function sections(entry) {
+/** The section languages that can fit an entry; Translingual for scientific names. */
+function fitting(entry) {
   const own = entry.language ? (LANGUAGES[entry.language] ?? [entry.language]) : ['English']
-  const scientific = [null, 'English', 'Latin'].includes(entry.language)
-  return scientific ? [...own, TRANSLINGUAL] : own
+  return [null, 'English', 'Latin'].includes(entry.language) ? [...own, 'Translingual'] : own
 }
 
-/**
- * The titles to try, in order: an English entry by its term, a foreign one by its original form
- * first; then spellings Wiktionary may file it under.
- */
-export function candidates(entry) {
+/** The titles to try, in order: Map from title to how it was found. */
+export function titles(entry, proposed = []) {
+  const out = new Map()
+  const add = (t, via) => t && !out.has(t) && out.set(t, via)
   const term = asTitle(entry.term)
-  const original = entry.original ? asTitle(entry.original) : null
-  const foreign = entry.language && entry.language !== 'English'
-  const name = entry.category === 'name'
-  const out = foreign && original ? [original, term] : [term, original]
-  if (NO_MACRONS.includes(entry.language)) out.push(...out.filter(Boolean).map(withoutMacrons))
-  // A capital that is only there because of how the entry was written down: Wiktionary titles
-  // are case-sensitive, and only names keep their capital.
-  if (!name && /^\p{Lu}\p{Ll}/u.test(term)) out.push(term[0].toLowerCase() + term.slice(1))
-  if (!foreign && !name) {
-    // Without a leading particle or article, which Wiktionary often leaves out of the title
-    // ("the whole nine yards" is filed under "whole nine yards"); not for names (The Simpsons).
-    const bare = term.replace(/^(to|a|an|the) /i, '')
-    if (bare !== term) out.push(bare)
-    // Idioms are filed with "one's" (know one's onions), compounds joined or hyphenated.
-    out.push(term.replace(/\b(your|someone's|somebody's|his|her|their)\b/gi, "one's"))
-    if (/[ -]/.test(term) && term.split(/[ -]/).length === 2) out.push(term.replace(/[ -]/, ''), term.replace(' ', '-'), term.replace('-', ' '))
-    out.push(withoutAccents(term))
+  const bases = [[term, 'term'], [entry.original ? asTitle(entry.original) : null, 'original']]
+  if (!isName(entry)) bases.push([withoutArticle(term), 'no-article'], [withOnes(term), "one's"])
+  for (const [b] of [...bases]) if (b && /[,.!?;:]/.test(b)) bases.push([b.replace(/[,.!?;:]/g, '').replace(/\s+/g, ' ').trim(), 'no-punctuation'])
+  for (const [b] of [...bases]) if (b) for (const s of spacings(b)) bases.push([s, 'spacing'])
+  for (const [b, via] of bases) add(b, via)
+  for (const [b] of bases) {
+    if (!b) continue
+    add(b[0].toLowerCase() + b.slice(1), 'lowercase')
+    add(b[0].toUpperCase() + b.slice(1), 'uppercase')
+    add(b.toLowerCase(), 'lowercase')
+    add(withoutMarks(b), 'no-marks')
+    add(withoutAccents(b), 'no-accents')
+    add(withoutAccents(b).toLowerCase(), 'no-accents')
   }
-  return [...new Set(out.filter(Boolean))]
+  if (!isName(entry) && isEnglish(entry)) {
+    for (const b of new Set([term, term.toLowerCase(), withoutArticle(term), withoutArticle(term).toLowerCase()])) for (const s of stems(b)) add(s, 'stem')
+  }
+  for (const t of proposed) add(t, 'proposed')
+  return out
 }
+
+// Detail per level: the judge's text for an entry is made shorter, level by level, until it fits.
+const LEVELS = [
+  { senses: 12, sense: 140, ety: 160, pages: 99 },
+  { senses: 6, sense: 110, ety: 110, pages: 99 },
+  { senses: 3, sense: 90, ety: 80, pages: 99 },
+  { senses: 2, sense: 70, ety: 0, pages: 12 },
+  { senses: 1, sense: 60, ety: 0, pages: 7 },
+]
+const STOP = new Set(['that', 'this', 'with', 'from', 'which', 'were', 'have', 'they', 'their', 'there', 'about', 'word', 'words', 'means', 'meaning', 'called', 'named', 'also', 'used', 'into', 'like', 'than', 'then', 'when', 'what', 'some', 'more', 'most', 'other', 'only', 'same', 'english', 'language'])
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export default {
   id: 'wiktionary',
 
-  async resolve(entries, { getJson }) {
-    const result = new Map()
-    // One lookup per set of sections, so each request asks only for the categories it needs.
-    const groups = Map.groupBy(entries, (e) => sections(e).join('|'))
-    for (const [key, group] of groups) {
-      const langs = key ? key.split('|') : []
-      if (!langs.length) {
-        for (const e of group) result.set(e.slug, { url: null, why: `not looked up: Wiktionary has no section for ${e.language}` })
-        continue
+  /** Each entry's pages: [{ title, via, redirectedFrom, sections: [{ lang, url, etymology, parts }] }]. */
+  async find(entries, proposed, { getJson }) {
+    const out = new Map()
+    for (let i = 0; i < entries.length; i += CHUNK) {
+      const chunk = entries.slice(i, i + CHUNK)
+      const tried = new Map(chunk.map((e) => [e.slug, titles(e, proposed.get(e.slug)?.wiktionary)]))
+      const hits = await lookupTitles(getJson, API, [...tried.values()].flatMap((t) => [...t.keys()]), { prop: 'revisions', rvprop: 'content', rvslots: 'main' })
+      const parsed = new Map()
+      for (const e of chunk) {
+        const pages = []
+        for (const [asked, via] of tried.get(e.slug)) {
+          const hit = hits.get(asked)
+          const wikitext = hit?.page?.revisions?.[0]?.slots?.main?.content
+          if (wikitext == null || pages.some((p) => p.title === hit.title)) continue
+          if (!parsed.has(hit.title)) parsed.set(hit.title, parsePage(wikitext).map((s) => ({ ...s, url: pageUrl(WIKI, hit.title, s.lang) })))
+          pages.push({ title: hit.title, via, redirectedFrom: hit.redirect ? asked : null, sections: parsed.get(hit.title) })
+        }
+        out.set(e.slug, pages)
       }
-      const cats = langs.flatMap((l) => (l === TRANSLINGUAL ? [`Category:${l} proper nouns`, `Category:${l} symbols`] : [`Category:${l} lemmas`, `Category:${l} non-lemma forms`]))
-      if (langs.includes('Japanese')) cats.push('Category:Japanese romanizations')
-      const hits = await lookupTitles(getJson, API, group.flatMap(candidates), { prop: 'categories', cllimit: 'max', clcategories: cats.join('|') })
-      for (const entry of group) result.set(entry.slug, decide(entry, langs, hits))
     }
-    for (const [slug, r] of result) if (r.romanization) result.set(slug, await kana(getJson, r))
-    const names = entries.filter((e) => e.category === 'name' && result.get(e.slug).url)
-    for (const e of names) result.set(e.slug, await forJudge(getJson, result.get(e.slug)))
-    return result
+    return out
   },
-}
 
-function decide(entry, langs, hits) {
-  const tried = []
-  for (const title of candidates(entry)) {
-    const hit = hits.get(title)
-    if (!hit?.page) {
-      tried.push(`"${title}": no page`)
-      continue
+  /** The judge's text about an entry's pages at a level of detail, and its options. */
+  describe(entry, pages, level, shuffle) {
+    const L = LEVELS[level]
+    const own = fitting(entry)
+    const notes = aboutOf(entry)
+    // Other languages' sections are shown in full when the notes name the language.
+    const detailed = (lang) => own.includes(lang) || lang === 'English' || lang === 'Translingual' || new RegExp(`(^|[^\\p{L}])${escape(lang)}([^\\p{L}]|$)`, 'u').test(notes)
+    const keyWords = new Set(words(notes).filter((w) => w.length >= 4 && !STOP.has(w)))
+    const relevant = (t) => words(t).some((w) => keyWords.has(w))
+    // Pages with a fitting section that has a sense sharing a word with the entry first, then
+    // pages with a fitting section, then the rest.
+    const rank = (page) => {
+      const secs = page.sections.filter((s) => own.includes(s.lang))
+      if (secs.some((s) => s.parts.some((p) => p.senses.some(relevant)))) return 0
+      return secs.length ? 1 : 2
     }
-    const cats = new Set((hit.page.categories ?? []).map((c) => c.title.replace(/^Category:/, '')))
-    const has = (lang) =>
-      lang === TRANSLINGUAL ? cats.has(`${lang} proper nouns`) && !cats.has(`${lang} symbols`) : cats.has(`${lang} lemmas`) || cats.has(`${lang} non-lemma forms`)
-    const lang = langs.find(has)
-    if (!lang) {
-      tried.push(`"${hit.title}": no ${langs.join('/')} section`)
-      continue
+    const shown = shuffle([...pages].sort((a, b) => rank(a) - rank(b)).slice(0, L.pages))
+    const lines = [`Wiktionary (section languages that fit: ${own.join(', ')}):`]
+    const options = []
+    for (const page of shown) {
+      lines.push(`  Page "${page.title}"${page.redirectedFrom ? ` (redirected from "${page.redirectedFrom}")` : ''}:`)
+      const others = []
+      for (const s of page.sections) {
+        const n = options.push({ url: s.url, label: `${page.title}#${s.lang}`, via: page.via })
+        if (!detailed(s.lang)) {
+          others.push(`${n} ${s.lang}`)
+          continue
+        }
+        lines.push(`    ${n}. ${page.title}#${s.lang}`)
+        if (s.etymology && L.ety) lines.push(`       etymology: ${cut(s.etymology, L.ety)}`)
+        // Up to L.senses senses: the first, those sharing a word with the entry, the first of
+        // each part of speech, then the rest; shown in page order, with their numbers.
+        const all = s.parts.flatMap((part, pi) => part.senses.map((t, si) => ({ pi, si, t })))
+        const keep = new Set([...new Set([...all.slice(0, 1), ...all.filter((x) => relevant(x.t)), ...all.filter((x) => x.si === 0), ...all])].slice(0, L.senses))
+        for (const [pi, part] of s.parts.entries()) {
+          const these = all.filter((x) => x.pi === pi && keep.has(x))
+          const more = part.senses.length - these.length
+          const rest = more ? ` (${these.length ? `+${more} more` : `${more} senses not shown`})` : ''
+          lines.push(`       ${part.pos}: ${these.map((x) => `(${x.si + 1}) ${cut(x.t, L.sense)}`).join(' ')}${rest}`)
+        }
+        if (!s.parts.length) lines.push('       (no definitions)')
+      }
+      if (others.length) lines.push(`    other sections: ${others.join(', ')}`)
     }
-    const how = [title === asTitle(entry.term) ? 'term' : title === asTitle(entry.original ?? '') ? 'original form' : `variant "${title}"`]
-    if (hit.redirect) how.push(`redirected to "${hit.title}"`)
-    return {
-      url: pageUrl(WIKI, hit.title, lang),
-      why: `${lang} section of "${hit.title}" (${how.join(', ')})`,
-      title: hit.title,
-      lang,
-      ...(lang === 'Japanese' && cats.has('Japanese romanizations') ? { romanization: true } : {}),
-    }
-  }
-  return { url: null, why: tried.join('; ') || 'nothing to look up' }
-}
-
-// A Japanese romanization page points to the kana spelling ({{ja-romanization of|すし}}).
-async function kana(getJson, r) {
-  const res = await getJson(`${API}?${new URLSearchParams({ action: 'parse', format: 'json', formatversion: '2', prop: 'wikitext', page: r.title })}`)
-  const wikitext = res.parse?.wikitext ?? ''
-  const section = wikitext.slice(Math.max(0, wikitext.indexOf('==Japanese==')))
-  const to = section.match(/\{\{ja-romanization of\|([^|}]+)/)?.[1]?.trim()
-  const { romanization, ...rest } = r
-  if (!to) return rest
-  return { ...rest, url: pageUrl(WIKI, to, 'Japanese'), why: `${r.why}, a romanization of "${to}"`, title: to }
-}
-
-// What the judge needs for a name's page: the definitions of its section, as text.
-async function forJudge(getJson, r) {
-  let definitions = []
-  try {
-    const res = await getJson(REST + encodeURIComponent(r.title.replace(/ /g, '_')))
-    const lang = Object.values(res).flat().find((x) => x.language === r.lang)
-    definitions = (lang?.definitions ?? []).map((d) => d.definition.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean)
-  } catch {} // no definitions for the judge: it decides on the title alone
-  const senses = definitions.slice(0, 5).map((d, i) => `(${String.fromCharCode(97 + i)}) ${d}`)
-  const about = senses.length ? `its senses: ${senses.join(' ')}` : 'no senses found'
-  return { ...r, check: { options: [{ label: `Wiktionary "${r.title}", ${r.lang} section, ${about}`.slice(0, 500), url: r.url }] } }
+    if (shown.length < pages.length) lines.push(`  (${pages.length - shown.length} more pages not shown)`)
+    return { lines, options }
+  },
 }

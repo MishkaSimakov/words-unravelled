@@ -6,7 +6,7 @@
 // author, and 10 to the rest (mediawiki.org/wiki/Wikimedia_APIs/Rate_limits).
 
 const USER_AGENT = process.env.REFS_USER_AGENT || 'WordhoardRefs/0.1 (https://github.com/MishkaSimakov/words-unravelled) Node.js'
-const PACE = 350
+const PACE = 400 // ms: 150 requests a minute
 const TRIES = 6
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

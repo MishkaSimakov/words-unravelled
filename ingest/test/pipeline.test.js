@@ -201,8 +201,9 @@ describe('step 4: refs', () => {
     assert.deepEqual(entries.find((e) => e.slug === 'ounce').refs, { wiktionary: null, wikipedia: null, etymonline: null })
     const record = p.json(`${RUN}/4-refs.json`)
     assert.deepEqual(record.entries.map((e) => e.slug), ['london'])
-    assert.match(record.entries[0].refs.etymonline.why, /^page "London"; judge: ".*", mock$/)
-    assert.deepEqual(record.judge.calls, 1)
+    assert.match(record.entries[0].refs.etymonline.why, /^London \(found by term\); judge: 1\. "London", mock; 2\. "London", mock$/)
+    assert.deepEqual(record.entries[0].refs.wiktionary, { url: null, why: 'no candidates' })
+    assert.deepEqual([record.model, record.calls], ['claude-haiku-5-5', 3])
   })
 
   test("keeps no link the judge doesn't pick", () => {
@@ -213,7 +214,7 @@ describe('step 4: refs', () => {
     assert.equal(p.json('data/entries.json').find((e) => e.slug === 'london').refs.etymonline, null)
   })
 
-  test('fails, and undoes the run, when the judge fails twice', () => {
+  test('fails, and undoes the run, when the model fails twice', () => {
     const p = project()
     p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
     const r = p.run('ingest/4-refs/refs.js', [ID], { script: { exit: 1, stderr: 'boom' } })

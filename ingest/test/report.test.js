@@ -68,9 +68,11 @@ describe('report and pull request', () => {
     retro: 'The roles of cities were hard to call.',
   }
   const refs = {
-    judge: { model: 'claude-haiku-5-5', calls: 1, cost_usd: 0.01 },
+    model: 'claude-haiku-5-5',
+    calls: 3,
+    cost_usd: 0.01,
     entries: [
-      { slug: 'london', term: 'London', refs: { wiktionary: { url: 'https://en.wiktionary.org/wiki/London#English', why: 'page "London"' }, wikipedia: { url: 'https://en.wikipedia.org/wiki/London', why: 'article "London"; judge: "London", the capital' }, etymonline: { url: null, why: 'no page "London"' } } },
+      { slug: 'london', term: 'London', refs: { wiktionary: { url: 'https://en.wiktionary.org/wiki/London#English', why: 'London#English (found by term); judge: …' }, wikipedia: { url: 'https://en.wikipedia.org/wiki/London', why: 'London (found by term); judge: …' }, etymonline: { url: null, why: 'no candidates' } } },
       { slug: 'paris', term: 'Paris', refs: { wiktionary: { url: null, why: 'no page' }, wikipedia: { url: null, why: 'no article' }, etymonline: { url: null, why: 'no page' } } },
     ],
   }
@@ -89,11 +91,12 @@ describe('report and pull request', () => {
     assert.match(text, /## Possible links to the new entries\n\n.*\n\nNone found\.\n/)
   })
 
-  test('lists the reference links, marking the ones the judge chose', () => {
+  test('lists the reference links', () => {
     const { before, after } = change(small().entries)
     const text = report({ record, refs, before, after, verify: 'Passed.' })
     assert.match(text, /- Reference links: Wiktionary 1, Wikipedia 1, Etymonline 0 \(of 2 entries looked up\)\./)
-    assert.match(text, /\| London \(`london`\) \| \[London, English\]\(https:\/\/en\.wiktionary\.org\/wiki\/London#English\) \| \[London\]\(https:\/\/en\.wikipedia\.org\/wiki\/London\) \*judge\* \| — \|/)
+    assert.match(text, /\| London \(`london`\) \| \[London, English\]\(https:\/\/en\.wiktionary\.org\/wiki\/London#English\) \| \[London\]\(https:\/\/en\.wikipedia\.org\/wiki\/London\) \| — \|/)
+    assert.match(text, /chosen by claude-haiku-5-5 \(3 calls, \$0\.01\)/)
     assert.match(text, /\| Paris \(`paris`\) \| — \| — \| — \|/)
   })
 

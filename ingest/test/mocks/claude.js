@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Stand-in for `claude -p` in the tests: starts the MCP server named in --mcp-config, as claude
 // does, makes the tool calls a script lists, and prints stream-json events like claude's.
-// Called with --json-schema (the refs judge), it instead answers every entry and source of its
-// input with pick `judge.pick` (default 1) and prints one json result, as claude does.
+// Called with --json-schema (step 4's proposer and judge), it instead prints one json result, as
+// claude does: no titles for every entry the proposer asks about, and pick `judge.pick` (default
+// 1) for every entry and source the judge asks about.
 //
 // $MOCK_SCRIPT is a JSON file, all keys optional:
 //   { "calls": [{ "tool": "submit", "args": {...} }],  tool calls, in order
 //     "tools": ["Bash"],                                 extra tools to claim in the init event
 //     "result": { "is_error": true, ... },               fields of the result event
 //     "exit": 1, "stderr": "text", "hang": true,         exit code, error output, never end
-//     "judge": { "pick": 0 } }                           the judge's answer to every check
+//     "judge": { "pick": 0 } }                           the judge's answer to every link
 // $MOCK_LOG gets { args, stdin, calls: [{ tool, args, result }] }.
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -28,10 +29,11 @@ if (args.includes('--json-schema')) {
   const answers = []
   let entry = 0
   for (const line of stdin.split('\n')) {
-    const e = line.match(/^Entry (\d+):/)
+    const e = line.match(/^### Entry (\d+)$/)
+    if (e && stdin.startsWith('Propose')) answers.push({ entry: Number(e[1]), wiktionary: [], wikipedia: [] })
     if (e) entry = Number(e[1])
-    const s = line.match(/^  (\w+):$/)
-    if (s) answers.push({ entry, source: s[1], pick: script.judge?.pick ?? 1, reason: 'mock' })
+    const want = line.match(/^Answer for: (.*)$/)
+    if (want) for (const source of want[1].split(', ')) answers.push({ entry, source, pick: script.judge?.pick ?? 1, reason: 'mock' })
   }
   if (script.stderr) process.stderr.write(script.stderr + '\n')
   if (!script.exit) process.stdout.write(JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.01, structured_output: { answers }, ...script.result }) + '\n')

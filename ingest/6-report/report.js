@@ -70,7 +70,7 @@ export function refsTable(refs) {
   const cell = (r) => {
     if (!r?.url) return '—'
     const { title, section } = refPage(r.url)
-    return `[${(section ? `${title}, ${section}` : title).replace(/[|[\]]/g, ' ')}](${r.url})${r.why.includes('; judge:') ? ' *judge*' : ''}`
+    return `[${(section ? `${title}, ${section}` : title).replace(/[|[\]]/g, ' ')}](${r.url})`
   }
   return [
     `| Entry | ${REF_SOURCES.map((s) => s.name).join(' | ')} |`,
@@ -130,7 +130,7 @@ export function report({ record, refs, before, after, verify }) {
     '',
     '## Reference links',
     '',
-    `Found by step 4 for the new entries. The ones marked *judge* were chosen by ${refs.judge.model} (${plural(refs.judge.calls, 'call')}, $${refs.judge.cost_usd.toFixed(2)}): check they are about the entry itself, and correct them on the site's entry page.`,
+    `Found by step 4 for the new entries, chosen by ${refs.model} (${plural(refs.calls, 'call')}, $${refs.cost_usd.toFixed(2)}): check they are about the entry itself, and correct them on the site's entry page.`,
     '',
     ...refsTable(refs),
     '## Possible links to the new entries',

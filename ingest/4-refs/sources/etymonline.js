@@ -1,33 +1,34 @@
-// Etymonline (the Online Etymology Dictionary): the page of an English entry's term.
+// Etymonline (the Online Etymology Dictionary): English entries, and names without a language.
 //
 // Etymonline answers scripts and automated browsers with a Cloudflare check they don't pass, so
-// its pages can't be opened. Its sitemap can: it lists the address of every word page, one per
-// word whatever its case (a page holds every case: /word/china has China and china). A term has
-// a page if the sitemap lists it.
-//
-// A word may match in another case, with its accents left out (café -> cafe), hyphenated, spaced
-// or joined (high five -> high-five), or by its base form (eavesdropping -> eavesdrop). A name
-// matches only exactly, since its lower-case page is usually about the common word (Hamlet,
-// hamlet); and a name's page may be about what it is named after (Styx the river, for Styx the
-// band), so name links are left for the judge (../judge.js). Etymonline is a dictionary of
-// English: only English entries, and names without a language, are looked up (the German
-// "Gift" is not the English "gift").
+// its pages can't be read. Its sitemap can: it lists the address of every word page, one per word
+// whatever its case (a page holds every case: /word/china has China and china). Candidates are
+// the sitemap's words that match, in any case and without accents, the term, the term hyphenated,
+// spaced or joined, and for words without a leading article and by a guessed lemma
+// (eavesdropping -> eavesdrop). The judge reads only the headword.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { asTitle, withoutAccents } from '../terms.js'
+import { asTitle, isEnglish, isName, spacings, stems, withoutAccents, withoutArticle } from '../terms.js'
 
 const SITEMAP = 'https://www.etymonline.com/sitemap.xml'
 const PAGE = /<loc>(https:\/\/www\.etymonline\.com\/word\/([^<]+))<\/loc>/g
 const MAX_AGE = 7 * 24 * 3600 * 1000
 
-/** The word pages the sitemap lists: Map from the word to its page's address. */
-export function parseSitemap(xml) {
+const fold = (text) => withoutAccents(asTitle(text)).toLowerCase()
+
+/** The word pages the sitemap lists: Map from the folded word to [{ word, url }]. */
+function parseSitemap(xml) {
   const pages = new Map()
-  for (const [, url, word] of xml.matchAll(PAGE)) {
+  for (const [, url, encoded] of xml.matchAll(PAGE)) {
+    let word
     try {
-      pages.set(decodeURIComponent(word), url)
-    } catch {} // an address that isn't valid percent-encoding: not a word we could match
+      word = decodeURIComponent(encoded)
+    } catch {
+      continue // an address that isn't valid percent-encoding: not a word we could match
+    }
+    if (!pages.has(fold(word))) pages.set(fold(word), [])
+    pages.get(fold(word)).push({ word, url })
   }
   return pages
 }
@@ -42,52 +43,30 @@ async function sitemap({ getText, cacheDir }) {
   return xml
 }
 
-// Plural, past and -ing forms, and what they come from.
-const BASE_FORMS = [
-  [/ies$/, 'y'],
-  [/([^s])s$/, '$1'],
-  [/es$/, ''],
-  [/ied$/, 'y'],
-  [/ed$/, 'e'],
-  [/ed$/, ''],
-  [/(.)\1ed$/, '$1'],
-  [/ing$/, 'e'],
-  [/ing$/, ''],
-  [/(.)\1ing$/, '$1'],
-]
-
-/** Other spellings a word may be filed under, in order; a word part keeps its hyphen (-by is not by). */
-function variants(term, category) {
-  const lower = term.toLowerCase()
-  const out = [lower, term[0].toUpperCase() + term.slice(1), withoutAccents(term), withoutAccents(lower)]
-  if (category !== 'word-part' && /[ -]/.test(term)) out.push(lower.replace(/ /g, '-'), lower.replace(/-/g, ' '), lower.replace(/[ -]/g, ''))
-  return out
-}
-
-export function lookup(pages, entry) {
-  if (entry.language && entry.language !== 'English') return { url: null, why: `not looked up: Etymonline has English words, this is ${entry.language}` }
+/** An entry's candidate pages: [{ word, url, via }]. */
+function candidates(pages, entry) {
+  if (!isEnglish(entry)) return []
   const term = asTitle(entry.term)
-  if (pages.has(term)) {
-    const r = { url: pages.get(term), why: `page "${term}"` }
-    return entry.category === 'name' ? { ...r, check: { options: [{ label: `Etymonline's etymology of the word "${term}"`, url: r.url }] } } : r
-  }
-  if (entry.category === 'name') return { url: null, why: `no page "${term}"` }
-  for (const word of variants(term, entry.category)) {
-    if (word !== term && pages.has(word)) return { url: pages.get(word), why: `page "${word}" (spelt so)` }
-  }
-  if (entry.category === 'word' && !term.includes(' ')) {
-    const base = BASE_FORMS.map(([end, to]) => term.toLowerCase().replace(end, to)).find((b) => b !== term.toLowerCase() && pages.has(b))
-    if (base) return { url: pages.get(base), why: `page "${base}" (the base form)` }
-  }
-  return { url: null, why: `no page "${term}"` }
+  const forms = [[term, 'term']]
+  if (!isName(entry)) forms.push([withoutArticle(term), 'no-article'])
+  for (const [f] of [...forms]) for (const s of spacings(f)) forms.push([s, 'spacing'])
+  if (!isName(entry)) for (const [f] of [...forms]) for (const s of stems(f.toLowerCase())) forms.push([s, 'stem'])
+  const out = []
+  for (const [form, via] of forms) for (const p of pages.get(fold(form)) ?? []) if (!out.some((c) => c.url === p.url)) out.push({ ...p, via })
+  return out
 }
 
 export default {
   id: 'etymonline',
 
-  async resolve(entries, ctx) {
+  async find(entries, proposed, ctx) {
     const pages = parseSitemap(await sitemap(ctx))
     if (pages.size < 1000) throw new Error(`the Etymonline sitemap lists only ${pages.size} word pages: has its format changed?`)
-    return new Map(entries.map((e) => [e.slug, lookup(pages, e)]))
+    return new Map(entries.map((e) => [e.slug, candidates(pages, e)]))
+  },
+
+  describe(entry, words, level, shuffle) {
+    const shown = shuffle(words)
+    return { lines: ['Etymonline (headwords):', ...shown.map((c, i) => `  ${i + 1}. ${c.word}`)], options: shown.map((c) => ({ url: c.url, label: c.word, via: c.via })) }
   },
 }
