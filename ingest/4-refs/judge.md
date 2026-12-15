@@ -26,7 +26,7 @@ Options give an article's title, short description and opening. The right articl
 - not something else with the same name, not what the entry is named after, and not something named after the entry;
 - for a given name or surname discussed as a name, the article about the name (often titled "X (name)" or "X (given name)"), not a person who bears it or a place named so;
 - for a work, product or brand, the article on that work, product or brand; for a person known by a stage name or nickname, that person's article.
-A list or disambiguation page is never right.
+A disambiguation page or a "List of …" article is never right. An article about a given name or surname is right for that name even when its short description calls it a "name list" or "surname list" (such articles list people who bear the name).
 
 ## Etymonline
 
