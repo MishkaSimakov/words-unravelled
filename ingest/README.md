@@ -206,7 +206,8 @@ A model decides every link; simple rules only find the candidates. For the entri
      sitemap, downloaded at most once a week into `4-refs/cache/`: the words that match the term
      in any case and without accents, hyphenated, spaced or joined, and for words without a
      leading article or by a guessed lemma (eavesdropping -> eavesdrop). The judge reads only
-     the headword.
+     the headword: Etymonline's robots.txt opts out of AI crawlers, so its page text (even an
+     archived copy) is never given to a model.
 3. **Judge** (`4-refs/judge.js`, prompt `judge.md`): one call per 8 entries with candidates, 4
    calls at once, picks one candidate per source or none, from the entry's fields and notes.
    It asks twice, with the entries and the candidates in different orders, and keeps a link only
@@ -214,9 +215,10 @@ A model decides every link; simple rules only find the candidates. For the entri
    call.
 
 Both models are `claude -p` with `claude-haiku-5-5`, no tools, no MCP servers and structured
-output (`4-refs/claude.js`). They cost real Claude usage: a few cents an episode, and about
-$10 (and three hours) for all 10,000 entries. On 360 hand-labelled entries (120 kept out of the tuning), the held-out ones got no
-wrong link and missed 8 pages that exist; the tuning ones got 3 wrong links and 18 misses.
+output (`4-refs/claude.js`). They cost real Claude usage: about a cent an episode, and $2 (and
+three hours) for all 10,000 entries. On 360 hand-labelled entries (120 kept out of the tuning),
+the held-out ones got 1 wrong link and missed 5 pages that exist; the tuning ones got 3 wrong
+links and 16 misses.
 
 Wikimedia limits clients to 10 requests a minute unless their User-Agent gives a contact, and
 200 with one; `4-refs/http.js` sends the repository's address (override with `REFS_USER_AGENT`)
