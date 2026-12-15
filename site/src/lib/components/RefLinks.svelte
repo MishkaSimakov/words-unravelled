@@ -5,9 +5,6 @@
 
   let { entry } = $props()
 
-  // A small mark for each source, like a favicon but in the site's type.
-  const MARKS = { wiktionary: 'Wt', wikipedia: 'W', etymonline: 'e' }
-
   const links = $derived(
     REF_SOURCES.filter((s) => entry.refs?.[s.id]).map((s) => {
       const url = entry.refs[s.id]
@@ -22,7 +19,7 @@
     <span class="lookup-label">Look it up</span>
     {#each links as l (l.source.id)}
       <a class="ref" href={l.url} target="_blank" rel="noopener" title="{l.source.name}: {l.title}{l.section ? `, ${l.section}` : ''}"
-        ><span class="mark" aria-hidden="true">{MARKS[l.source.id] ?? l.source.name[0]}</span><span class="ref-name">{l.source.name}</span
+        ><span class="ref-name">{l.source.name}</span
         >{#if l.section && l.section !== 'English'}<span class="ref-where">{l.section}</span>{/if}<span class="arrow" aria-hidden="true">↗</span></a
       >
     {/each}
@@ -47,25 +44,12 @@
   .ref {
     display: inline-flex;
     align-items: baseline;
-    gap: 7px;
+    gap: 5px;
     text-decoration: none;
     font-size: 1.02rem;
   }
   .ref:hover .ref-name {
     text-decoration: underline;
-  }
-  .mark {
-    display: inline-grid;
-    place-items: center;
-    min-width: 1.35em;
-    height: 1.35em;
-    padding: 0 2px;
-    border: 1px solid var(--rule);
-    border-radius: 4px;
-    background: var(--card);
-    font: 600 0.8rem/1 var(--serif-display);
-    color: var(--ink-soft);
-    transform: translateY(-1px);
   }
   .ref-where {
     color: var(--muted);
