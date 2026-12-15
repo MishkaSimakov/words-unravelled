@@ -1,5 +1,6 @@
 // Errors in fields and values: schema, enums, episode references and timestamps.
 
+import { REF_IDS, refUrlValid, refsMissing } from '../model/refs.js'
 import { CATEGORIES, CONFIDENCES, ENTRY_KEYS, EPISODE_KEYS, MENTION_KEYS, ROLES } from '../model/schema.js'
 import { transcriptTimes } from '../model/transcript.js'
 import { problem } from './codes.js'
@@ -9,12 +10,16 @@ const isTextOrNull = (v) => v === null || isText(v)
 const isCount = (v) => Number.isInteger(v) && v >= 0
 const DATE = /^\d{4}-\d\d-\d\d$/
 
-// Each field's type check. gloss may be absent (it is absent when there is none), so it is
-// checked only when present; enums are checked separately, with codes of their own.
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+// Each field's type check. gloss and refs may be absent (gloss when there is none, refs before
+// the entry is looked up), so they are checked only when present; enums and refs' contents are
+// checked separately, with codes of their own.
 const ENTRY_TYPES = {
   slug: isText, term: isText, gloss: isText, original: isTextOrNull, translation: isTextOrNull,
-  language: isTextOrNull, category: () => true, mentions: Array.isArray,
+  language: isTextOrNull, category: () => true, refs: isObject, mentions: Array.isArray,
 }
+const OPTIONAL = ['gloss', 'refs']
 const MENTION_TYPES = {
   episode_id: isText, t: isCount, role: () => true, note: (v) => typeof v === 'string', confidence: () => true,
 }
@@ -35,11 +40,11 @@ function badFields(object, keys, types, optional = []) {
 }
 
 /** Whether checks beyond these may read the entry: its fields have the right types. */
-export const entryReadable = (entry) => badFields(entry, ENTRY_KEYS, ENTRY_TYPES, ['gloss']).length === 0
+export const entryReadable = (entry) => badFields(entry, ENTRY_KEYS, ENTRY_TYPES, OPTIONAL).length === 0
 /** Whether checks beyond these may read the mention. */
 export const mentionReadable = (mention) => badFields(mention, MENTION_KEYS, MENTION_TYPES).length === 0
 
-export function schemaProblems(data, { transcripts = {} } = {}) {
+export function schemaProblems(data, { transcripts = {}, warnings = true } = {}) {
   const found = []
   const episodes = new Map()
   for (const ep of data.episodes) {
@@ -54,13 +59,14 @@ export function schemaProblems(data, { transcripts = {} } = {}) {
   for (const entry of data.entries) {
     const slug = String(entry?.slug)
     const slugs = [slug]
-    for (const field of badFields(entry, ENTRY_KEYS, ENTRY_TYPES, ['gloss'])) {
+    for (const field of badFields(entry, ENTRY_KEYS, ENTRY_TYPES, OPTIONAL)) {
       found.push(problem('entry-field', `${slug}: field "${field}" is missing, unknown or invalid.`, slugs, { detail: field }))
     }
     if (!entry || typeof entry !== 'object') continue
     if ('category' in entry && !CATEGORIES.includes(entry.category)) {
       found.push(problem('category-unknown', `${slug}: unknown category "${entry.category}".`, slugs, { detail: String(entry.category) }))
     }
+    found.push(...refProblems(entry, slugs, warnings))
     if (!Array.isArray(entry.mentions)) continue
     if (entry.mentions.length === 0) found.push(problem('entry-empty', `${slug} has no mentions.`, slugs))
 
@@ -93,5 +99,19 @@ export function schemaProblems(data, { transcripts = {} } = {}) {
       }
     }
   }
+  return found
+}
+
+// An entry's reference links: known sources with a valid link or null (refs-invalid), and a key
+// for every source (refs-missing, a warning).
+function refProblems(entry, slugs, warnings) {
+  if (entry.refs !== undefined && !isObject(entry.refs)) return [] // entry-field already says so
+  const found = []
+  for (const [id, url] of Object.entries(entry.refs ?? {})) {
+    if (!REF_IDS.includes(id)) found.push(problem('refs-invalid', `${slugs[0]}: refs name an unknown source "${id}".`, slugs, { detail: id }))
+    else if (url !== null && !refUrlValid(id, url)) found.push(problem('refs-invalid', `${slugs[0]}: the ${id} link ${JSON.stringify(url)} is not an https address on its site.`, slugs, { detail: id }))
+  }
+  const missing = refsMissing(entry)
+  if (warnings && missing.length) found.push(problem('refs-missing', `${slugs[0]} hasn't been looked up in ${missing.join(', ')}.`, slugs, { detail: missing.join(',') }))
   return found
 }

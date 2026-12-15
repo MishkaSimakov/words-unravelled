@@ -1,7 +1,7 @@
 // A list of edits applied as one: all of them or none.
 
 import { addEpisode } from './episodes.js'
-import { deleteEntry, setFields } from './entries.js'
+import { deleteEntry, setFields, setRefs } from './entries.js'
 import { refuse } from './errors.js'
 import { mergeEntries } from './merges.js'
 import { addMention, deleteMention, editMention, replaceEpisodeMentions } from './mentions.js'
@@ -15,6 +15,7 @@ export const EDITS = {
   editMention,
   deleteMention,
   setFields,
+  setRefs,
   deleteEntry,
   setGloss,
   renameEntry,

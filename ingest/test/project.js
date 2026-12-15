@@ -33,12 +33,15 @@ const transcript = () =>
  * `captions` puts the episode's captions and metadata in 1-youtube/ (step 1's output), and
  * `transcript` its transcript in 2-transcripts/ (step 2's).
  */
-export function makeProject({ data = small(), captions = true, transcript: withTranscript = true } = {}) {
+export function makeProject({ data = small(), captions = true, transcript: withTranscript = true, sitemap = ['London', 'ounce', 'batter'] } = {}) {
   // Resolved, so the paths the scripts see are the ones the tests build (macOS's /var is a symlink).
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'wordhoard-test-')))
   const at = (...p) => join(root, ...p)
   const copy = (path) => cpSync(join(REPO, path), at(path), { recursive: true })
-  for (const path of ['toolkit/src', 'toolkit/package.json', 'ingest/lib', 'ingest/3-extract', 'ingest/4-verify', 'ingest/5-report']) copy(path)
+  for (const path of ['toolkit/src', 'toolkit/package.json', 'ingest/lib', 'ingest/3-extract', 'ingest/5-verify', 'ingest/6-report']) copy(path)
+  // Step 4 without its downloads and output; it runs offline (REFS_OFFLINE, below), with a fake
+  // Etymonline sitemap of the fixture's words (`sitemap`) in its cache.
+  cpSync(join(REPO, 'ingest/4-refs'), at('ingest/4-refs'), { recursive: true, filter: (src) => !/4-refs\/(cache|out)(\/|$)/.test(src) })
   for (const path of ['ingest/1-download.sh', 'ingest/2-make-transcripts.py', 'ingest/new-episode.sh', 'ingest/package.json']) copy(path)
   symlinkSync(join(REPO, 'toolkit/node_modules'), at('toolkit/node_modules'))
   symlinkSync(join(REPO, 'ingest/node_modules'), at('ingest/node_modules'))
@@ -58,6 +61,10 @@ export function makeProject({ data = small(), captions = true, transcript: withT
   git('config', 'user.name', 'Test')
   git('add', '-A')
   git('commit', '--quiet', '-m', 'Start')
+
+  mkdirSync(at('ingest/4-refs/cache'), { recursive: true })
+  const words = [...sitemap, ...Array.from({ length: 1000 }, (_, i) => `word${i}`)]
+  writeFileSync(at('ingest/4-refs/cache/etymonline-sitemap.xml'), words.map((w) => `<url><loc>https://www.etymonline.com/word/${encodeURIComponent(w)}</loc></url>`).join('\n'))
 
   if (captions) {
     mkdirSync(at('ingest/1-youtube'))
@@ -95,6 +102,7 @@ export function makeProject({ data = small(), captions = true, transcript: withT
           MOCK_SCRIPT: join(mock, 'script.json'),
           MOCK_LOG: join(mock, 'log.json'),
           MOCK_YTDLP_LOG: join(mock, 'ytdlp.log'),
+          REFS_OFFLINE: '1',
           ...env,
         },
       })

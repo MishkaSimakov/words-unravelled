@@ -7,6 +7,7 @@
   import EntryName from '#lib/components/EntryName.svelte'
   import Mention from '#lib/components/Mention.svelte'
   import NotFound from '#lib/components/NotFound.svelte'
+  import RefLinks from '#lib/components/RefLinks.svelte'
   import { db } from '#lib/db.js'
   import { debug } from '#lib/debug.svelte.js'
   import { forms, roleRank } from '#lib/entries.js'
@@ -64,6 +65,7 @@
           {#if translation}<div><dt>Literally</dt><dd>‘{translation}’</dd></div>{/if}
         </dl>
       {/if}
+      <RefLinks {entry} />
       {#if edit && debug.on}{#await edit then { EntryEditor }}<EntryEditor {entry} />{/await}{/if}
     </header>
 

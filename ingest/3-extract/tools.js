@@ -136,7 +136,9 @@ export function createTools({ data, episode, transcript, save = () => {}, record
     return found
   }
 
-  const warnings = () => [...newProblems(baseProblems, problems(current)), ...extractionWarnings()]
+  // New entries have no reference links yet: step 4 looks them up, so refs-missing is no question
+  // for the agent.
+  const warnings = () => [...newProblems(baseProblems, problems(current)).filter((p) => p.code !== 'refs-missing'), ...extractionWarnings()]
 
   // Existing entries a new entry may duplicate: the same term or original form, or the same
   // name up to an article, spacing, hyphens or a plural ending. (Not fuzzy search results: in a

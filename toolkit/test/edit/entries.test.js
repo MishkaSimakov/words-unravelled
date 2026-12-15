@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sideEffects } from '../../src/checks/effects.js'
-import { deleteEntry, setFields } from '../../src/edit/entries.js'
+import { deleteEntry, setFields, setRefs } from '../../src/edit/entries.js'
 import { data, entry, mention, small } from '../fixtures/data.js'
 import { assertEdit, assertRefused } from '../helpers.js'
 
@@ -10,8 +10,29 @@ const find = (d, slug) => d.entries.find((e) => e.slug === slug)
 test('setFields sets the given fields and keeps the key order', () => {
   const { after } = assertEdit(setFields, small(), ['acrobat', { category: 'about-language', original: 'akrobatos', translation: null }], { touched: ['acrobat'] })
   const e = find(after, 'acrobat')
-  assert.deepEqual(Object.keys(e), ['slug', 'term', 'original', 'translation', 'language', 'category', 'mentions'])
+  assert.deepEqual(Object.keys(e), ['slug', 'term', 'original', 'translation', 'language', 'category', 'refs', 'mentions'])
   assert.deepEqual([e.category, e.original, e.translation, e.language], ['about-language', 'akrobatos', null, 'English'])
+})
+
+test('setRefs sets the given links, keeps the others and the sources\' order', () => {
+  const url = 'https://en.wiktionary.org/wiki/acrobat#English'
+  const { after } = assertEdit(setRefs, small(), ['acrobat', { etymonline: 'https://www.etymonline.com/word/acrobat', wiktionary: url }], { touched: ['acrobat'] })
+  const e = find(after, 'acrobat')
+  assert.deepEqual(e.refs, { wiktionary: url, wikipedia: null, etymonline: 'https://www.etymonline.com/word/acrobat' })
+  assert.deepEqual(find(setRefs(after, 'acrobat', { wiktionary: null }), 'acrobat').refs.wiktionary, null)
+})
+
+test('setRefs fills in the sources of an entry not looked up yet', () => {
+  const d = small()
+  delete find(d, 'acrobat').refs
+  const e = find(setRefs(d, 'acrobat', { wikipedia: 'https://en.wikipedia.org/wiki/Acrobatics' }), 'acrobat')
+  assert.deepEqual(e.refs, { wikipedia: 'https://en.wikipedia.org/wiki/Acrobatics' })
+})
+
+test('setRefs refuses an unknown source, and a link that is not on the source\'s site', () => {
+  assertRefused((d) => setRefs(d, 'acrobat', { britannica: 'https://www.britannica.com/x' }), small(), 'field-not-settable')
+  assertRefused((d) => setRefs(d, 'acrobat', { wikipedia: 'https://en.wiktionary.org/wiki/acrobat' }), small(), 'refs-invalid')
+  assertRefused((d) => setRefs(d, 'acrobat', { wikipedia: 'http://en.wikipedia.org/wiki/Acrobat' }), small(), 'refs-invalid')
 })
 
 test('setFields refuses an invalid value', () => {

@@ -2,7 +2,8 @@
 
 Adds one new *Words Unravelled* episode at a time to `data/`. Its YouTube auto-captions become a
 transcript, an extraction agent (Claude, in a sandbox) adds the episode's entries to the existing
-data, an independent check makes sure nothing else changed, and a report lists what to review.
+data, the new entries get their links to Wiktionary, Wikipedia and Etymonline, an independent
+check makes sure nothing else changed, and a report lists what to review.
 
 ```sh
 ingest/new-episode.sh                      # the next episode on the channel not in data/ yet
@@ -16,7 +17,7 @@ Setup, once: `npm ci` in `toolkit/` and in `ingest/`, `pip install yt-dlp`, and 
 
 ## Steps
 
-Each step is its own script, numbered in order, and writes its own files. Steps 3 to 5 write to
+Each step is its own script, numbered in order, and writes its own files. Steps 3 to 6 write to
 the episode's run folder, `runs/<video_id>/`, one file per step, which is committed with the
 episode and kept as its history.
 
@@ -25,8 +26,9 @@ episode and kept as its history.
 | 1 Download | `1-download.sh` | `1-youtube/`: captions (`.json3`) and metadata (`.info.json`) from yt-dlp | no |
 | 2 Transcript | `2-make-transcripts.py` | `2-transcripts/<id>.txt`: compact timestamped text | no |
 | 3 Extract | `3-extract/run.js` | `data/*.json`; `runs/<id>/3-record.json`, `3-agent-log.md` | yes |
-| 4 Verify | `4-verify/verify.js` | `runs/<id>/4-verify.txt` | yes |
-| 5 Report | `5-report/report.js` | `runs/<id>/5-report.md` | yes |
+| 4 Refs | `4-refs/refs.js` | `data/entries.json`; `runs/<id>/4-refs.json` | yes |
+| 5 Verify | `5-verify/verify.js` | `runs/<id>/5-verify.txt` | yes |
+| 6 Report | `6-report/report.js` | `runs/<id>/6-report.md` | yes |
 
 `new-episode.sh` runs them in order and stops at the first that fails. If all pass, it creates
 the branch `episode/<id>` from the current commit, commits `data/` and `runs/<id>/` on it
@@ -39,8 +41,9 @@ ingest/1-download.sh YBIXXAipmZw JlgQIDxufh0 # ...or only some episodes
 ingest/1-download.sh --cookies FILE [ID ...] # with YouTube cookies
 ingest/2-make-transcripts.py                 # every caption file in 1-youtube/
 node ingest/3-extract/run.js <id> [--model M] [--timeout minutes]
-node ingest/4-verify/verify.js <id>
-node ingest/5-report/report.js <id> [--pr]   # --pr prints the pull request's text
+node ingest/4-refs/refs.js <id>
+node ingest/5-verify/verify.js <id>
+node ingest/6-report/report.js <id> [--pr]   # --pr prints the pull request's text
 ```
 
 The scripts work from any directory.
@@ -52,11 +55,12 @@ saying what to do, changing nothing:
 - steps 1 and 2 reuse captions, metadata and transcripts that are already there;
 - step 3 needs a clean working tree (commit or `git stash -u` first), the transcript and
   metadata, an episode not yet in `data/episodes.json`, and no `runs/<id>/`;
-- steps 4 and 5 need the previous step's file, and refuse if their own file exists;
+- steps 4 to 6 need the previous steps' files, and refuse if their own file exists;
 - `new-episode.sh` also refuses an existing `episode/<id>` branch.
 
 Once step 3 has started, any failure (a usage limit, an API error, a crash, a timeout, the agent
-stopping without `finish`, the verifier rejecting the change, the report failing) undoes the
+stopping without `finish`, a link lookup failing, the verifier rejecting the change, the report
+failing) undoes the
 run: `data/` goes back to HEAD and `runs/<id>/` moves to `failed/<id>-<time>/` (not in git), with
 the agent's log, for a look at what happened. The working tree is then as it was before the
 run, so it can simply be run again.
@@ -149,10 +153,78 @@ come with them. It is enforced in layers:
    `replaceEpisodeMentions` (the agent's changes become the episode's full list of mentions) and
    `setGloss`, only on an existing entry without a gloss. Existing entries are otherwise
    read-only; problems with them go to `complain`.
-4. **An independent verifier** (step 4).
+4. **An independent verifier** (step 5).
 5. **Review** before the branch is merged.
 
-## 4. Verify
+## 4. Reference links
+
+Every entry has `refs`: its page on each reference source (Wiktionary, Wikipedia, Etymonline),
+`null` when it was looked up and has none; a source missing from `refs` hasn't been looked up
+yet (the warning `refs-missing`). The sources are listed in `toolkit/src/model/refs.js`. The links
+are stored, not computed on the site, so a better lookup never changes links already reviewed,
+and they are corrected by hand on the entry page (see "Reviewing an episode").
+
+```sh
+node ingest/4-refs/refs.js <id>              # step 4: this episode's entries not looked up yet
+node ingest/4-refs/refs.js --missing         # every entry, in the sources it isn't looked up in
+node ingest/4-refs/refs.js --slug S [--slug S]   # these entries again, replacing their links
+node ingest/4-refs/refs.js --all             # every entry again, replacing its links
+# options: --source ID (only these sources), --model M, --review FILE
+```
+
+It only fills sources an entry hasn't been looked up in, so links set by hand stay (except with
+`--slug` and `--all`). Step 4 writes every decision and its reason (how the page was found, and
+both of the judge's answers) to `runs/<id>/4-refs.json`, with the model's calls and cost;
+`--review FILE` writes the same for the other modes. Step 4 fails, and undoes the run, if a lookup
+fails or a model call still fails after one retry.
+
+A model decides every link; simple rules only find the candidates. For the entries asked for:
+
+1. **Propose** (`4-refs/propose.js`, prompt `propose.md`): one call per 20 entries proposes up
+   to 3 titles per entry where its pages likely are, besides the spellings the sources try
+   anyway: a Wiktionary title in the language's own script (sushi -> すし), the lemma, an idiom's
+   dictionary form, a word part's hyphenated form; for names, Wikipedia titles with their
+   qualifier ("Thomas Young (scientist)").
+2. **Candidates**: each source is a module in `4-refs/sources/` with the same interface
+   (`sources/index.js`), so a source can be added or changed without touching the others. It
+   looks up its own titles and the proposed ones, and describes what it found for the judge.
+   - **Wiktionary**, every entry: the pages of the term and the original form, also in another
+     case, without accents or marks (wīf -> wif), hyphenated, spaced or joined, without
+     punctuation or a leading article, with "one's", by a guessed lemma (English words), and of
+     the proposed titles, also through redirects. Every language section of a page is a
+     candidate (`page#Language`); the judge reads the parts of speech, senses and first
+     etymology line of the sections in the entry's language (and English, Translingual, and
+     languages the notes name), the others by name. Pages are read 50 a request, their wikitext
+     parsed in `4-refs/wikitext.js`.
+   - **Wikipedia**, names only: the articles of the term, of the term with its gloss
+     ("Phoenix (city)"), of the original form, without "The", and of the proposed titles; a
+     disambiguation page (also "X (disambiguation)") gives its links instead. The judge reads
+     each article's description and opening. Words and expressions get `null`: their articles
+     are too often about the thing, not the word.
+   - **Etymonline**, English entries only (and names without a language). Its pages refuse
+     scripts and automated browsers (a Cloudflare check), so the candidates come from its
+     sitemap, downloaded at most once a week into `4-refs/cache/`: the words that match the term
+     in any case and without accents, hyphenated, spaced or joined, and for words without a
+     leading article or by a guessed lemma (eavesdropping -> eavesdrop). The judge reads only
+     the headword: Etymonline's robots.txt opts out of AI crawlers, so its page text (even an
+     archived copy) is never given to a model.
+3. **Judge** (`4-refs/judge.js`, prompt `judge.md`): one call per 8 entries with candidates, 4
+   calls at once, picks one candidate per source or none, from the entry's fields and notes.
+   It asks twice, with the entries and the candidates in different orders, and keeps a link only
+   when both answers pick the same page. A source without candidates gets `null` without a
+   call.
+
+Both models are `claude -p` with `claude-haiku-5-5`, no tools, no MCP servers and structured
+output (`4-refs/claude.js`). They cost real Claude usage: about a cent an episode, and $2 (and
+three hours) for all 10,000 entries. On 360 hand-labelled entries (120 kept out of the tuning),
+the held-out ones got 1 wrong link and missed 5 pages that exist; the tuning ones got 3 wrong
+links and 16 misses.
+
+Wikimedia limits clients to 10 requests a minute unless their User-Agent gives a contact, and
+200 with one; `4-refs/http.js` sends the repository's address (override with `REFS_USER_AGENT`)
+and keeps to 150 a minute.
+
+## 5. Verify
 
 `verify.js` compares the working tree with HEAD. It doesn't use the toolkit's edits or the
 agent's record: only link parsing and slugs (`toolkit/src/model/`) and the toolkit's error
@@ -167,31 +239,36 @@ checks. The rules:
   rebuilt from term and gloss;
 - `other-mentions`: every mention of another episode is unchanged, except for link targets that
   named an entry from the last rule and now name its gloss;
+- `refs`: every new entry was looked up in every reference source (step 4);
 - `errors`: the data has no errors HEAD doesn't have, and the episode has mentions.
 
 If any rule fails, the change is discarded (see "Leftovers and failures"), with the diff saved
-as `4-verify.diff` in the failed run's folder.
+as `5-verify.diff` in the failed run's folder.
 
-## 5. Report
+## 6. Report
 
-`5-report.md` is for the review. It has:
+`6-report.md` is for the review. It has:
 
-1. a summary: mentions by role, new entries, glosses added, the model, turns, time and cost;
+1. a summary: mentions by role, new entries, glosses added, reference links found, the model,
+   turns, time and cost;
 2. **warnings** the episode introduced, as the agent left them;
 3. **complaints**: what the agent reported about existing entries;
 4. the agent's **retrospective**: what was hard, and what could be better in the prompt, the
    tools, the categories or the data;
-5. **possible links to the new entries**, found by the toolkit, not the agent: for each new
+5. **reference links**: a table of the new entries' pages from step 4, with the model's calls
+   and cost, to check on the entry pages;
+6. **possible links to the new entries**, found by the toolkit, not the agent: for each new
    entry, links in other episodes' notes that led nowhere before and now lead to it (check they
    mean this sense), and notes of other episodes that name it in plain text (not for language
    names, which notes don't link). At most 10 of each, with the totals.
 
 ## Reviewing an episode
 
-1. Check out `episode/<id>` and read `runs/<id>/5-report.md` (and the log if something looks
+1. Check out `episode/<id>` and read `runs/<id>/6-report.md` (and the log if something looks
    odd).
 2. Run the site (`cd site && npm run dev`) and go through the episode's page next to the video,
-   fixing mentions and entries with the review tool. Add the links the report suggests.
+   fixing mentions and entries with the review tool. Add the links the report suggests, and check
+   the reference links on the new entries' pages.
 3. `cd toolkit && npm run check`, commit on the branch, and merge it into `main`, which deploys
    the site. Then merge `main` into `dev`.
 
@@ -223,14 +300,17 @@ download simply ends the run, and the next run tries again.
 
 ## Tests
 
-`npm test` in `ingest/`. They use no Claude usage:
+`npm test` in `ingest/`. They use no Claude usage and no network (`REFS_OFFLINE=1`):
 - `tools.test.js`: every tool, its refusals, and that its changes pass the verifier's rules;
 - `verify.test.js`: changes the verifier must allow, and for every rule a change that breaks it;
-- `pipeline.test.js`: `new-episode.sh` and steps 3 to 5 on a temporary copy of the project
+- `pipeline.test.js`: `new-episode.sh` and steps 3 to 6 on a temporary copy of the project
   (`test/project.js`) with a mock `claude` (`test/mocks/claude.js`, which starts the MCP server
-  and makes scripted tool calls): a whole run, the sandbox flags, every failure of step 3 (each
+  and makes scripted tool calls, or answers step 4's proposer and judge): a whole run, the sandbox flags, every failure of step 3 (each
   must leave the working tree as it was), the verifier rejecting a change, and leftovers;
 - `report.test.js`: the report, the pull request's text and how the next episode is chosen;
+- `refs.test.js`: the reference sources against a fake MediaWiki API and sitemap, the proposer
+  and the judge (both answers must agree) with a fake model, the whole lookup, and how links are
+  written into the entries;
 - `sandbox.test.js`: the real `claude` CLI against a fake API (skipped without `claude`).
 
 ## Extras

@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { dataChanges } from '../../toolkit/src/checks/invariants.js'
 import { problems } from '../../toolkit/src/checks/problems.js'
 import { data as makeData, entry, mention, small } from '../../toolkit/test/fixtures/data.js'
-import { checkChange } from '../4-verify/verify.js'
+import { checkChange } from '../5-verify/verify.js'
 import { MAX_NOTE_WORDS, createTools } from '../3-extract/tools.js'
 import { EPISODE, ID, LINES, item } from './project.js'
 
@@ -33,10 +33,13 @@ function setup(data = small()) {
 const codes = (result) => (result.errors ?? result.warnings ?? []).map((p) => p.code)
 const own = (data, slug) => data.entries.find((e) => e.slug === slug)?.mentions.find((m) => m.episode_id === ID)
 
-/** Asserts the saved data changed only what the verifier allows, against the data at start. */
+/**
+ * Asserts the saved data changed only what the verifier allows, against the data at start; but
+ * for the new entries' links, which step 4 looks up after the agent.
+ */
 function assertInScope(state) {
   const { failures } = checkChange({ episode: EPISODE, before: state.before, after: state.saved, changed: ['data/entries.json', 'data/episodes.json'] })
-  assert.deepEqual(failures, [])
+  assert.deepEqual(failures.filter((f) => !f.startsWith('[refs]')), [])
 }
 
 const LONDON = item({ term: 'London', language: null, category: 'name' }, '00:01:00', 'Named after the Roman Londinium, from a Celtic name.')

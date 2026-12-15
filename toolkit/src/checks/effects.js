@@ -3,6 +3,7 @@
 // from what an edit does. The review tool shows them before an edit is applied.
 
 import { parseNote } from '../model/links.js'
+import { REF_IDS } from '../model/refs.js'
 import { ENTRY_FIELDS, MENTION_KEYS, entryName } from '../model/schema.js'
 import { linkResolutions, sameButTargets } from './invariants.js'
 import { newProblems, problems } from './problems.js'
@@ -164,7 +165,8 @@ function entryChanges(before, after, into) {
       const target = into(slug)
       out.removed.push(target ? { ...named(e), into: target } : named(e))
     } else if (other !== e) {
-      const fields = fieldChanges(e, other, ENTRY_FIELDS)
+      // Reference links count as fields of their own, by source.
+      const fields = { ...fieldChanges(e, other, ENTRY_FIELDS), ...fieldChanges(e.refs ?? {}, other.refs ?? {}, REF_IDS) }
       if (Object.keys(fields).length) out.changed.push({ ...named(other), fields })
     }
   }
