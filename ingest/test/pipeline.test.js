@@ -36,18 +36,18 @@ function assertUndone(p, r, pattern) {
 }
 
 describe('new-episode.sh', () => {
-  test('runs steps 2 to 5 and commits the episode on its own branch', () => {
+  test('runs steps 2 to 6 and commits the episode on its own branch', () => {
     const p = project({ transcript: false })
     const r = p.run('ingest/new-episode.sh', [ID, '--model', 'claude-test'], { script: GOOD })
     assert.equal(r.status, 0, r.out)
-    for (const step of ['Step 1: download', 'Step 2: transcript', 'Step 3: extract', 'Step 4: verify', 'Step 5: report']) assert.match(r.out, new RegExp(step))
+    for (const step of ['Step 1: download', 'Step 2: transcript', 'Step 3: extract', 'Step 4: refs', 'Step 5: verify', 'Step 6: report']) assert.match(r.out, new RegExp(step))
     assert.equal(p.git('branch', '--show-current').trim(), `episode/${ID}`)
     assert.deepEqual(p.status(), [])
     const files = p.git('show', '--name-only', '--format=%s', 'HEAD').trim().split('\n')
     assert.equal(files[0], `Add episode "Words for towns" (${ID})`)
-    assert.deepEqual(files.slice(2).sort(), ['data/entries.json', 'data/episodes.json', ...['3-agent-log.md', '3-record.json', '4-verify.txt', '5-report.md'].map((f) => `${RUN}/${f}`)])
+    assert.deepEqual(files.slice(2).sort(), ['data/entries.json', 'data/episodes.json', ...['3-agent-log.md', '3-record.json', '4-refs.json', '5-verify.txt', '6-report.md'].map((f) => `${RUN}/${f}`)])
     // The pull request's title and body come last.
-    assert.match(r.stdout, /Episode: Words for towns\n\nAdds "Words for towns" \(2026-04-01\): 2 mentions, 1 new entry; 0 warnings, 0 complaints\.\n\nReport: ingest\/runs\/newEpisode1\/5-report\.md\n$/)
+    assert.match(r.stdout, /Episode: Words for towns\n\nAdds "Words for towns" \(2026-04-01\): 2 mentions, 1 new entry; 0 warnings, 0 complaints\.\n\nReport: ingest\/runs\/newEpisode1\/6-report\.md\n$/)
     assert.equal(p.json(`${RUN}/3-record.json`).model, 'claude-test')
   })
 
@@ -184,56 +184,117 @@ describe('step 3: extract', () => {
   }
 })
 
-describe('step 4: verify', () => {
-  test('passes the change step 3 made', () => {
+/** A project with steps 3 and 4 run on GOOD. */
+function extracted() {
+  const p = project()
+  p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
+  const r = p.run('ingest/4-refs/refs.js', [ID])
+  assert.equal(r.status, 0, r.out)
+  return p
+}
+
+describe('step 4: refs', () => {
+  test("looks up the episode's new entries, and leaves the others as they are", () => {
+    const p = extracted()
+    const entries = p.json('data/entries.json')
+    assert.deepEqual(entries.find((e) => e.slug === 'london').refs, { wiktionary: null, wikipedia: null, etymonline: 'https://www.etymonline.com/word/London' })
+    assert.deepEqual(entries.find((e) => e.slug === 'ounce').refs, { wiktionary: null, wikipedia: null, etymonline: null })
+    const record = p.json(`${RUN}/4-refs.json`)
+    assert.deepEqual(record.entries.map((e) => e.slug), ['london'])
+    assert.match(record.entries[0].refs.etymonline.why, /^London \(found by term\); judge: 1\. "London", mock; 2\. "London", mock$/)
+    assert.deepEqual(record.entries[0].refs.wiktionary, { url: null, why: 'no candidates' })
+    assert.deepEqual([record.model, record.calls], ['claude-haiku-5-5', 3])
+  })
+
+  test("keeps no link the judge doesn't pick", () => {
     const p = project()
     p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
-    const r = p.run('ingest/4-verify/verify.js', [ID])
+    const r = p.run('ingest/4-refs/refs.js', [ID], { script: { judge: { pick: 0 } } })
     assert.equal(r.status, 0, r.out)
-    assert.match(p.read(`${RUN}/4-verify.txt`), /^Passed: 2 mentions of newEpisode1, 1 new entry\./)
+    assert.equal(p.json('data/entries.json').find((e) => e.slug === 'london').refs.etymonline, null)
   })
 
-  test('rejects a change beyond the episode, discards it and keeps the diff', () => {
+  test('fails, and undoes the run, when the model fails twice', () => {
     const p = project()
     p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
-    p.write('data/entries.json', p.read('data/entries.json').replace('A twelfth of a pound.', 'A twelfth of a pound, more or less.'))
-    const r = p.run('ingest/4-verify/verify.js', [ID])
-    const failed = assertUndone(p, r, /\[other-mentions\] ounce in ep-b/)
-    assert.match(p.read(`${failed.slice(p.root.length + 1)}/4-verify.diff`), /more or less/)
-    assert.match(p.read(`${failed.slice(p.root.length + 1)}/4-verify.txt`), /^Rejected:/)
-  })
-
-  test('rejects another file changed', () => {
-    const p = project()
-    p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
-    p.write('data/silenced.json', '[ ]\n')
-    assertUndone(p, p.run('ingest/4-verify/verify.js', [ID]), /\[files\].*data\/silenced\.json/)
+    const r = p.run('ingest/4-refs/refs.js', [ID], { script: { exit: 1, stderr: 'boom' } })
+    assert.equal(r.status, 1)
+    assert.match(r.out, /could not be checked/)
+    assert.ok(!existsSync(p.at(RUN)), 'the run is undone')
   })
 
   test('refuses to run without a finished step 3, or twice', () => {
     const p = project()
-    let r = p.run('ingest/4-verify/verify.js', [ID])
+    let r = p.run('ingest/4-refs/refs.js', [ID])
     assert.equal(r.status, 1)
     assert.match(r.out, /No finished extraction/)
     p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
-    p.run('ingest/4-verify/verify.js', [ID])
-    r = p.run('ingest/4-verify/verify.js', [ID])
+    p.run('ingest/4-refs/refs.js', [ID])
+    r = p.run('ingest/4-refs/refs.js', [ID])
+    assert.equal(r.status, 1)
+    assert.match(r.out, /looked up already/)
+    assert.ok(existsSync(p.at(RUN)), 'a refusal undoes nothing')
+  })
+})
+
+describe('step 5: verify', () => {
+  test('passes the change steps 3 and 4 made', () => {
+    const p = extracted()
+    const r = p.run('ingest/5-verify/verify.js', [ID])
+    assert.equal(r.status, 0, r.out)
+    assert.match(p.read(`${RUN}/5-verify.txt`), /^Passed: 2 mentions of newEpisode1, 1 new entry\./)
+  })
+
+  test('rejects a new entry without reference links', () => {
+    const p = extracted()
+    const entries = p.json('data/entries.json')
+    delete entries.find((e) => e.slug === 'london').refs.wikipedia
+    p.write('data/entries.json', JSON.stringify(entries, null, 1) + '\n')
+    assertUndone(p, p.run('ingest/5-verify/verify.js', [ID]), /\[refs\] new entry london wasn't looked up in wikipedia/)
+  })
+
+  test('rejects a change beyond the episode, discards it and keeps the diff', () => {
+    const p = extracted()
+    p.write('data/entries.json', p.read('data/entries.json').replace('A twelfth of a pound.', 'A twelfth of a pound, more or less.'))
+    const r = p.run('ingest/5-verify/verify.js', [ID])
+    const failed = assertUndone(p, r, /\[other-mentions\] ounce in ep-b/)
+    assert.match(p.read(`${failed.slice(p.root.length + 1)}/5-verify.diff`), /more or less/)
+    assert.match(p.read(`${failed.slice(p.root.length + 1)}/5-verify.txt`), /^Rejected:/)
+  })
+
+  test('rejects another file changed', () => {
+    const p = extracted()
+    p.write('data/silenced.json', '[ ]\n')
+    assertUndone(p, p.run('ingest/5-verify/verify.js', [ID]), /\[files\].*data\/silenced\.json/)
+  })
+
+  test('refuses to run without finished steps 3 and 4, or twice', () => {
+    const p = project()
+    let r = p.run('ingest/5-verify/verify.js', [ID])
+    assert.equal(r.status, 1)
+    assert.match(r.out, /No finished extraction/)
+    p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
+    r = p.run('ingest/5-verify/verify.js', [ID])
+    assert.equal(r.status, 1)
+    assert.match(r.out, /Run step 4 first/)
+    p.run('ingest/4-refs/refs.js', [ID])
+    p.run('ingest/5-verify/verify.js', [ID])
+    r = p.run('ingest/5-verify/verify.js', [ID])
     assert.equal(r.status, 1)
     assert.match(r.out, /verified already/)
     assert.ok(existsSync(p.at(RUN)), 'a refusal undoes nothing')
   })
 })
 
-describe('step 5: report', () => {
-  test('refuses to run before step 4, or twice', () => {
-    const p = project()
-    p.run('ingest/3-extract/run.js', [ID], { script: GOOD })
-    let r = p.run('ingest/5-report/report.js', [ID])
+describe('step 6: report', () => {
+  test('refuses to run before step 5, or twice', () => {
+    const p = extracted()
+    let r = p.run('ingest/6-report/report.js', [ID])
     assert.equal(r.status, 1)
-    assert.match(r.out, /4-verify\.txt\. Run steps 3 and 4 first/)
-    p.run('ingest/4-verify/verify.js', [ID])
-    assert.equal(p.run('ingest/5-report/report.js', [ID]).status, 0)
-    r = p.run('ingest/5-report/report.js', [ID])
+    assert.match(r.out, /5-verify\.txt\. Run steps 3 to 5 first/)
+    p.run('ingest/5-verify/verify.js', [ID])
+    assert.equal(p.run('ingest/6-report/report.js', [ID]).status, 0)
+    r = p.run('ingest/6-report/report.js', [ID])
     assert.equal(r.status, 1)
     assert.match(r.out, /written already/)
   })

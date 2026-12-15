@@ -10,6 +10,8 @@ export const CODES = {
   'category-unknown': { level: 'error', about: 'an entry has no category, or one that is not in the list' },
   'role-unknown': { level: 'error', about: 'a mention has a role that is not subject, aside or mention' },
   'confidence-unknown': { level: 'error', about: 'a mention has a confidence that is not high or low' },
+  'refs-invalid': { level: 'error', about: "an entry's refs name a source that isn't in REF_SOURCES, or give a link that isn't null or an https address on the source's site" },
+  'refs-missing': { level: 'warning', about: "an entry hasn't been looked up in every reference source (ingest/4-refs/refs.js --missing)" },
   // Entries, episodes and mentions
   'entry-empty': { level: 'error', about: 'an entry has no mentions' },
   'episode-duplicate': { level: 'error', about: 'two episodes have the same id' },

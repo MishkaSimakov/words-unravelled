@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Step 4: checks that step 3 changed only what it may: this episode's records, plus glosses
-// added to existing entries and the link rewrites that come with them.
+// Step 5: checks that steps 3 and 4 changed only what they may: this episode's records, plus
+// glosses added to existing entries and the link rewrites that come with them; and that every
+// new entry was looked up in every reference source.
 //
-//   node ingest/4-verify/verify.js <video_id>
+//   node ingest/5-verify/verify.js <video_id>
 //
 // It compares the working tree with HEAD and is independent of step 3: it doesn't use the
 // toolkit's edits or the agent's record, only link parsing and slugs (toolkit/src/model/) and
-// the toolkit's error checks. It writes runs/<id>/4-verify.txt. If any rule fails, the change
-// is discarded: the diff is saved as 4-verify.diff, data/ goes back to HEAD and the run folder
+// the toolkit's error checks. It writes runs/<id>/5-verify.txt. If any rule fails, the change
+// is discarded: the diff is saved as 5-verify.diff, data/ goes back to HEAD and the run folder
 // moves to ingest/failed/.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,6 +16,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { errors, introduced } from '../../toolkit/src/checks/problems.js'
 import { parseNote, targetTerm } from '../../toolkit/src/model/links.js'
+import { refsMissing } from '../../toolkit/src/model/refs.js'
 import { entrySlug, slugify } from '../../toolkit/src/model/slugs.js'
 import { episodeMetadata } from '../lib/episode.js'
 import { abortRun, runStep } from '../lib/fail.js'
@@ -22,7 +24,7 @@ import { changedPaths, git, headFile } from '../lib/git.js'
 import { DATA, ROOT, StepError, checkVideoId, runDir, runFile } from '../lib/paths.js'
 import { readRecord } from '../lib/record.js'
 
-const STEP = 'Step 4 (verify)'
+const STEP = 'Step 5 (verify)'
 const DATA_FILES = ['data/entries.json', 'data/episodes.json']
 
 // Deep equality, ignoring key order.
@@ -102,6 +104,8 @@ export function checkChange({ episode, before, after, changed }) {
     if (!old) {
       created.push(entry.slug)
       if (ownMentions.length !== (entry.mentions ?? []).length) fail('new-entries', `new entry ${entry.slug} has mentions of other episodes.`)
+      const missing = refsMissing(entry)
+      if (missing.length) fail('refs', `new entry ${entry.slug} wasn't looked up in ${missing.join(', ')}.`)
       continue
     }
     const fieldsOld = oldSlugOf.has(entry.slug) ? without(old, 'slug', 'gloss', 'mentions') : without(old, 'mentions')
@@ -139,6 +143,7 @@ async function main() {
   const id = checkVideoId(arg)
   const record = runFile(id, 'record')
   if (!existsSync(record) || !readRecord(record).finished) throw new StepError(`No finished extraction of ${id} (${relative(ROOT, record)}). Run step 3 first.`)
+  if (!existsSync(runFile(id, 'refs'))) throw new StepError(`No ${relative(ROOT, runFile(id, 'refs'))}. Run step 4 first.`)
   if (existsSync(runFile(id, 'verify'))) throw new StepError(`${relative(ROOT, runFile(id, 'verify'))} exists: the run was verified already.`)
 
   const head = (name) => JSON.parse(headFile(`data/${name}`))
@@ -158,14 +163,15 @@ async function main() {
         `Passed: ${result.mentions} mention${result.mentions === 1 ? '' : 's'} of ${id}, ${result.created.length} new ${result.created.length === 1 ? 'entry' : 'entries'}` +
           `${result.glossed.length ? `, glosses added to ${result.glossed.map((g) => `${g.from} (now ${g.to})`).join(', ')}` : ''}.`,
         'Checked against HEAD: only data/entries.json and data/episodes.json changed; episodes.json gained exactly this episode;',
-        'new entries have mentions of this episode only; existing entries changed only by a mention of this episode or a new gloss;',
+        'new entries have mentions of this episode only, and links looked up in every reference source;',
+        'existing entries changed only by a mention of this episode or a new gloss;',
         'mentions of other episodes changed only in links renamed by a new gloss; the data has no new errors.',
       ]
   writeFileSync(runFile(id, 'verify'), lines.join('\n') + '\n')
   if (result.failures.length) {
     const diff = git('diff', 'HEAD', '--', '.') + changedPaths().filter((p) => !p.startsWith('ingest/runs/')).map((p) => `changed or new: ${p}\n`).join('')
-    writeFileSync(join(runDir(id), '4-verify.diff'), diff)
-    abortRun(id, STEP, `the change breaks the rules:\n${result.failures.map((f) => `  ${f}`).join('\n')}\nThe diff is saved as 4-verify.diff.`)
+    writeFileSync(join(runDir(id), '5-verify.diff'), diff)
+    abortRun(id, STEP, `the change breaks the rules:\n${result.failures.map((f) => `  ${f}`).join('\n')}\nThe diff is saved as 5-verify.diff.`)
   }
   console.log(`${STEP}: ${lines[0]}`)
 }

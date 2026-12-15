@@ -12,8 +12,9 @@
 #   1 1-download.sh            captions and metadata  -> 1-youtube/
 #   2 2-make-transcripts.py    transcript             -> 2-transcripts/<id>.txt
 #   3 3-extract/run.js         the agent adds it      -> data/, runs/<id>/3-record.json, 3-agent-log.md
-#   4 4-verify/verify.js       checks the change      -> runs/<id>/4-verify.txt
-#   5 5-report/report.js       the report             -> runs/<id>/5-report.md
+#   4 4-refs/refs.js           reference links        -> data/, runs/<id>/4-refs.json
+#   5 5-verify/verify.js       checks the change      -> runs/<id>/5-verify.txt
+#   6 6-report/report.js       the report             -> runs/<id>/6-report.md
 # then a commit of data/ and runs/<id>/ on episode/<id>, and the pull request's title and body.
 #
 # Stops at the first step that fails. Once step 3 has started, a failure also puts data/ back as
@@ -72,10 +73,12 @@ captions=$(find 1-youtube -name "*\[$id\].en-orig.json3" | head -n 1)
 ./2-make-transcripts.py "$captions"
 echo "== Step 3: extract"
 node 3-extract/run.js "$id" ${model_args[@]+"${model_args[@]}"}
-echo "== Step 4: verify"
-node 4-verify/verify.js "$id"
-echo "== Step 5: report"
-node 5-report/report.js "$id"
+echo "== Step 4: refs"
+node 4-refs/refs.js "$id"
+echo "== Step 5: verify"
+node 5-verify/verify.js "$id"
+echo "== Step 6: report"
+node 6-report/report.js "$id"
 
 title=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).episode.title)' "runs/$id/3-record.json")
 git switch --quiet -c "$branch"
@@ -83,4 +86,4 @@ git add ../data/entries.json ../data/episodes.json "runs/$id"
 git commit --quiet -m "Add episode \"$title\" ($id)"
 echo "== Committed on $branch"
 echo
-node 5-report/report.js "$id" --pr
+node 6-report/report.js "$id" --pr

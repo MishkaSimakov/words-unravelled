@@ -8,15 +8,16 @@ export const DATA = join(ROOT, 'data')
 export const INGEST = join(ROOT, 'ingest')
 export const YOUTUBE = join(INGEST, '1-youtube') // step 1
 export const TRANSCRIPTS = join(INGEST, '2-transcripts') // step 2
-export const RUNS = join(INGEST, 'runs') // steps 3-5, one folder per episode, kept in git
+export const RUNS = join(INGEST, 'runs') // steps 3-6, one folder per episode, kept in git
 export const FAILED = join(INGEST, 'failed') // runs that failed, not in git
 
 // The files a run folder holds, named after the step that writes them.
 export const RUN_FILES = {
   record: '3-record.json',
   log: '3-agent-log.md',
-  verify: '4-verify.txt',
-  report: '5-report.md',
+  refs: '4-refs.json',
+  verify: '5-verify.txt',
+  report: '6-report.md',
 }
 
 export const runDir = (id) => join(RUNS, id)

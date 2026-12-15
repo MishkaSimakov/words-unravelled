@@ -30,7 +30,10 @@ cd ingest && npm test         # the pipeline's tests (a mock claude: no Claude u
 
 - `data/episodes.json`: `[{ id, title, date, duration }]`, newest first
 - `data/entries.json`: `[{ slug, term, gloss?, original, translation, language, category,
-  mentions: [...] }]`, where each mention is
+  refs?, mentions: [...] }]`, where `refs` is the entry's page on each reference source,
+  `{ wiktionary, wikipedia, etymonline }` (a full https address, or `null` when it was looked up
+  and has none; a source left out hasn't been looked up yet, see `ingest/README.md`), and each
+  mention is
 
   ```json
   {"episode_id": "m9AaobtBMtA", "t": 978, "role": "subject",
@@ -98,6 +101,8 @@ search; run `npm install` in `toolkit/` before building the site.
 toolkit/src/model/slugs.js       slugify, entrySlug, the A-to-Z filing form
 toolkit/src/model/links.js       link types; parse, format and rewrite link markup
 toolkit/src/model/schema.js      categories, roles, field order, entryName
+toolkit/src/model/refs.js        the reference sources (Wiktionary, Wikipedia, Etymonline), their
+                                 hosts, refUrlValid, refsMissing
 toolkit/src/model/transcript.js  the times transcript lines start at
 toolkit/src/query/links.js       linkIndex and resolveLink
 toolkit/src/query/index.js       buildIndex and its lookups: entry, episode, episodeMentions,
@@ -133,7 +138,8 @@ code with its level and meaning.
     unknown episode or after its end;
   - a slug that isn't the slug of its term and gloss, or that two entries share;
   - malformed links, unknown link types, a target that several original forms match, and an
-    unglossed target when only glossed entries have that term.
+    unglossed target when only glossed entries have that term;
+  - a reference link of an unknown source, or one that isn't https on the source's host.
 
   Given transcripts (`{ episode id: text }`), it also reports timestamps that start no
   transcript line. `check` doesn't pass them, since hand-corrected timestamps needn't match a
@@ -144,7 +150,8 @@ code with its level and meaning.
   - link targets that resolve to nothing but are close to an entry, a link to its own entry
     included;
   - notes that start as if next to other entries ("Another…", "Also…", "One of the…", "The
-    same…").
+    same…");
+  - entries not yet looked up in every reference source (ingest step 4 looks them up).
 
   Duplicate detection compares every pair of entries, so `warnings: false` skips the warnings
   when only errors matter.
@@ -192,6 +199,7 @@ warnings.
 | `editMention(data, slug, id, fields)` | sets a mention's `t`, `role`, `note` or `confidence` |
 | `deleteMention(data, slug, id)` | deletes a mention, and the entry if it has no others |
 | `setFields(data, slug, fields)` | sets `original`, `translation`, `language` or `category` |
+| `setRefs(data, slug, refs)` | sets some of the reference links (`{ wikipedia: url \| null }`), keeping the others; an address must be https on the source's host |
 | `deleteEntry(data, slug)` | deletes an entry; links to it show as plain text, unless that leaves a link that needs a gloss or is ambiguous: then it is refused |
 | `setGloss(data, slug, gloss)` | sets or (with null) removes the gloss, so the slug; links that named the entry get the gloss and keep their text (`[[see:meal]]s` → `[[see:meal (flour)]]s`) |
 | `renameEntry(data, slug, term)` | changes the term, so the slug; links that named the entry name the new term |
@@ -324,6 +332,9 @@ Each component's CSS is scoped to it. `src/lib` is imported as `#lib/*`.
   **Links** above). An entry page lists the entries whose notes link to it under "Linked from".
 - Entry pages list the episodes that discuss the entry (`subject`, then `aside`), and put
   episodes that only point to it under "Also mentioned in".
+- Under its headword, an entry page links its stored reference pages ("Look it up": Wiktionary,
+  with the language section unless English, Wikipedia, Etymonline), opening in a new tab. The
+  review tool's entry form edits them: an emptied field means the source has no page.
 - Query and filters are kept in the URL, so searches can be shared and the back button works.
 - YouTube players are thumbnails until clicked. They then load a `youtube-nocookie.com`
   embed at `t - 3` seconds.

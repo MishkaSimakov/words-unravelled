@@ -48,6 +48,16 @@ const CASES = {
     nearMiss: changed((d, find) => (find('gift').mentions[0].confidence = 'low')),
     slugs: ['gift'],
   },
+  'refs-invalid': {
+    raised: changed((d, find) => (find('gift').refs.wiktionary = 'https://en.wikipedia.org/wiki/Gift')),
+    nearMiss: changed((d, find) => (find('gift').refs.wiktionary = 'https://en.wiktionary.org/wiki/gift#English')),
+    slugs: ['gift'],
+  },
+  'refs-missing': {
+    raised: changed((d, find) => delete find('gift').refs.etymonline),
+    nearMiss: changed((d, find) => (find('gift').refs.etymonline = 'https://www.etymonline.com/word/gift')),
+    slugs: ['gift'],
+  },
   'entry-empty': {
     raised: changed((d, find) => (find('acrobat').mentions = [])),
     nearMiss: changed((d, find) => find('acrobat').mentions.splice(0, 1, mention('ep-a', 1, ''))),

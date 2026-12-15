@@ -15,7 +15,7 @@ const ORDER = Object.keys(CODES)
  * `transcripts` ({ episode id: transcript text }) adds the check that timestamps start a line.
  */
 export function problems(data, { warnings = true, transcripts = {} } = {}) {
-  const found = schemaProblems(data, { transcripts })
+  const found = schemaProblems(data, { transcripts, warnings })
   // The other checks read only entries and mentions whose fields have the right types.
   const entries = data.entries
     .filter(entryReadable)
